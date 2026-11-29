@@ -1,0 +1,251 @@
+# Docker 镜像工作流：版本门禁、构建参数与 CI 镜像均沿用 release.yml。
+name: Build Image
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号。预发布看后缀：1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101；填 nightly 自动生成带日期的 nightly
+          版本'
+        required: true
+        type: string
+        default: 'nightly'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  version-gate:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      build_time: ${{ steps.options.outputs.build_time }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: 缓存脚本
+        uses: actions/cache@v6
+        with:
+          path: scripts/ci
+          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
+
+      - name: 同步脚本
+        shell: bash
+        run: make fetch-scripts
+
+      - name: 处理版本号与选项
+        id: options
+        shell: bash
+        env:
+          TZ: UTC
+        run: |
+          set -euo pipefail
+          BUILD_TIME="$(bash scripts/get-build-time.sh)"
+          NIGHTLY_DATE="${BUILD_TIME:0:10}"
+          NIGHTLY_DATE="${NIGHTLY_DATE//-/}"
+          [ -n "${NIGHTLY_DATE}" ] || NIGHTLY_DATE="$(date -u '+%Y%m%d')"
+          {
+            echo "build_time=${BUILD_TIME}"
+            echo "nightly_date=${NIGHTLY_DATE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 解析版本号
+        id: resolve
+        uses: dtapps/release-version-action@main
+        env:
+          TZ: UTC
+        with:
+          mode: parse
+          version: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
+          nightly_date: ${{ steps.options.outputs.nightly_date }}
+          fetch_tags: true
+          nightly_fallback: zero
+
+      - name: 校验版本号与 tag
+        uses: dtapps/release-version-action@main
+        with:
+          mode: validate
+          version: ${{ steps.resolve.outputs.tag }}
+          fetch_tags: true
+          allow_existing_nightly: true
+
+  prepare:
+    needs: version-gate
+    runs-on: ubuntu-26.04
+    outputs:
+      build_time: ${{ needs['version-gate'].outputs.build_time }}
+      commit_sha: ${{ steps.gen.outputs.commit_sha }}
+      version: ${{ needs['version-gate'].outputs.version }}
+      tag: ${{ needs['version-gate'].outputs.tag }}
+      prerelease: ${{ needs['version-gate'].outputs.prerelease }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: 生成构建参数
+        id: gen
+        shell: bash
+        env:
+          VERSION: ${{ needs['version-gate'].outputs.version }}
+          TAG: ${{ needs['version-gate'].outputs.tag }}
+          PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
+          BUILD_TIME: ${{ needs['version-gate'].outputs.build_time }}
+        run: |
+          set -euo pipefail
+          {
+            echo "build_time=${BUILD_TIME}"
+            echo "commit_sha=$(git rev-parse HEAD)"
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
+
+  docker:
+    needs: [version-gate, prepare]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            arch: amd64
+          - runner: ubuntu-26.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: 'frontend/package.json'
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: 'frontend/.nvmrc'
+
+      - name: 获取 pnpm store 目录
+        id: pnpm-store
+        shell: bash
+        run: echo "PNPM_STORE_DIR=$(pnpm config get store-dir)" >> "$GITHUB_ENV"
+
+      - name: 缓存 pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: 安装前端依赖
+        run: make deps-node
+
+      - name: 构建前端
+        run: make build-frontend
+
+      - name: 生成镜像标签
+        id: tags
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
+          echo "tag=${IMAGE}:${VERSION}-linux-${ARCH}" >> "$GITHUB_OUTPUT"
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 构建并推送镜像
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: build/docker/Dockerfile.server
+          platforms: linux/${{ matrix.arch }}
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.tags.outputs.tag }}
+          build-args: |
+            GO_IMAGE=ghcr.io/dtapps/golang/wails3:latest
+          labels: |
+            org.opencontainers.image.title=Kai
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.created=${{ needs.prepare.outputs.build_time }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.commit_sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+
+  manifest:
+    needs: [version-gate, prepare, docker]
+    runs-on: ubuntu-26.04
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 合并版本多架构镜像
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
+          docker buildx imagetools create \
+            -t "${IMAGE}:${VERSION}" \
+            "${IMAGE}:${VERSION}-linux-amd64" \
+            "${IMAGE}:${VERSION}-linux-arm64"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+
+      - name: 合并 latest 多架构镜像
+        if: needs.prepare.outputs.prerelease == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
+          docker buildx imagetools create \
+            -t "${IMAGE}:latest" \
+            "${IMAGE}:${VERSION}-linux-amd64" \
+            "${IMAGE}:${VERSION}-linux-arm64"
+          docker buildx imagetools inspect "${IMAGE}:latest"

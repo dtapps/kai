@@ -83,6 +83,7 @@ Notes:
 - **Stable release**: manually trigger the Release workflow with a version number; macOS / Windows (arm64 + amd64) are built and published as a GitHub Release
 - **Pre-release**: a version suffix of `-rc.N` / `-beta.N` / `-alpha.N` / `-nightly.YYYYMMDD` (e.g. `0.2.8-nightly.20260101`) marks a pre-release — no checkbox needed; a nightly version is generated daily at 00:00 UTC
 - Build artifacts are mirrored from the GitHub Release to CNB
+- **Docker images**: built independently on a daily schedule or with a manually supplied version for Linux `amd64` / `arm64`; GitHub publishes to `ghcr.io/dtapps/kai` and CNB to `docker.cnb.cool/dtapp/kai`. Stable versions also update `latest`
 
 ## 5. Documentation
 

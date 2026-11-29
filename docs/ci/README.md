@@ -1,6 +1,6 @@
 # CI 总览
 
-> status: 有效 · last_verified: 2026-11-26 · 基线 `c33e035`（master）
+> status: 有效 · last_verified: 2026-11-29 · 基线 `0d9fede`（master）
 
 先看这张地图，再进专题。CI 镜像与并发策略见本文 §2，Codecov / Coveralls 见各自专题；本文只做总览、触发条件、secret 清单与「新增流水线要改哪里」。旧的 `ci-image.md`（自建两份 Dockerfile 方案）已归档，仅作历史追溯。
 
@@ -12,53 +12,56 @@
 | CNB                      | 硬门禁与安全扫描（格式/检查/覆盖率/SCA/AI 评审/知识库） | `.cnb.yml` + `.cnb/workflows/` |
 | GitLab / GitCode / Gitea | 仅代码镜像，无 CI/Release                               | —                              |
 
-## 2. GitHub Actions（4 个）
+## 2. GitHub Actions（5 个）
 
 | Workflow    | 文件            | 触发                                 | 关键内容                                                                                  |
 |-------------|-----------------|--------------------------------------|-------------------------------------------------------------------------------------------|
 | PushRequest | `push.yml`      | push / PR 所有分支                   | 统一镜像内：`make deps` → bindings/icons/build-assets/sqlc/i18n → `make check`            |
 | Codecov     | `codecov.yml`   | push / PR                            | Go + 前端覆盖率、前端 bundle、JUnit 测试结果 → Codecov                                    |
 | Coveralls   | `coveralls.yml` | push / PR                            | 单 job 跑 Go + 前端覆盖率，两个 flag 上传 Coveralls                                       |
-| Release     | `release.yml`   | 每日 UTC 00:00 / `workflow_dispatch` | 4 个构建组合 → GitHub Release → CNB 同步 → 通知（含 GitHub / CNB Release 链接与同步状态） |
+| Release     | `release.yml`   | 每日 UTC 00:00 / `workflow_dispatch` | 6 个构建组合 → GitHub Release → CNB 同步 → 通知（含 GitHub / CNB Release 链接与同步状态） |
+| Docker      | `docker.yml`    | 每日 UTC 00:00 / `workflow_dispatch` | 原生 amd64/arm64 Runner 构建并合并 Linux 服务端镜像到 GHCR                                |
 
 共同点：
 
 - **统一 CI 镜像**：`push.yml` / `codecov.yml` / `coveralls.yml` 都用 `container: ghcr.io/dtapps/golang/wails3:latest`，直接拉取即可。本仓库不再自建镜像——`ci-image.yml`、`.github/ci/Dockerfile`、`.cnb/ci/Dockerfile` 均已删除；CNB 侧对应 `docker.image: docker.cnb.cool/dtapp/golang/wails3`。工具版本由镜像仓库统一维护，各仓库共用，避免重复打包。
 - Go module、Go build cache、pnpm store 都做了缓存；key 分别按 `go.sum` / `pnpm-lock.yaml` 命中。
-- **并发策略**：四个 workflow 一致，`cancel-in-progress: false` + `queue: max`。同一分支多次触发按 FIFO 串行排队，最多 100 个 pending，**不取消任何运行**（正在运行的与排队中的都不取消），仅队列满时溢出的运行被取消。`queue: max` 不能与 `cancel-in-progress: true` 组合。
+- **并发策略**：五个 workflow 一致，`cancel-in-progress: false` + `queue: max`。同一分支多次触发按 FIFO 串行排队，最多 100 个 pending，**不取消任何运行**（正在运行的与排队中的都不取消），仅队列满时溢出的运行被取消。`queue: max` 不能与 `cancel-in-progress: true` 组合。
 
 ## 3. CNB 工作流
 
 `.cnb.yml` 用 `include:` 引入 `.cnb/workflows/*.yml`。
 
-| Workflow          | 文件                    | 触发                                          | 作用                                                                        |
-|-------------------|-------------------------|-----------------------------------------------|-----------------------------------------------------------------------------|
-| push              | `push.yml`              | push                                          | 生成链 → `make format` → `make check`（与 GitHub 重复但独立）               |
-| push-coverage     | `push-coverage.yml`     | push                                          | Go / 前端全量覆盖率，`testing:coverage` 上报                                |
-| pull-coverage     | `pull-coverage.yml`     | PR                                            | Go / 前端增量覆盖率（`diffLines` 仅 PR 事件计算）                           |
-| release           | `release.yml`           | `web_trigger_release` / `api_trigger_release` | 下载 GitHub Release 产物并镜像到 CNB；无定时任务                            |
-| cnb-sechook       | `cnb-sechook.yml`       | PR                                            | 敏感信息 / 代码扫描摘要                                                     |
-| code-review       | `code-review.yml`       | PR                                            | AI 代码评审（`deepseek-v4.1-flash`，可评论到 PR）                           |
-| sca-vulnerability | `sca-vulnerability.yml` | PR                                            | 开源组件漏洞扫描，`failOnSeverity: high`                                    |
-| sca-license       | `sca-license.yml`       | PR                                            | License 扫描，`failOnSeverity: high`                                        |
-| sca-sbom          | `sca-sbom.yml`          | PR                                            | 生成 SBOM Delta 到 `.cnb-sca/sbom-delta.json`                               |
-| codewiki          | `codewiki.yml`          | `tag_push`                                    | 生成 Code Wiki 到 `codewiki/`                                               |
-| knowledge-base    | `knowledge-base.yml`    | push / issue.open / issue.comment             | 把 `docs/**/*.md` + README / CONTRIBUTING / SECURITY / CHANGELOG 入库知识库 |
+| Workflow          | 文件                    | 触发                                          | 作用                                                                          |
+|-------------------|-------------------------|-----------------------------------------------|-------------------------------------------------------------------------------|
+| push              | `push.yml`              | push                                          | 生成链 → `make format` → `make check`（与 GitHub 重复但独立）                 |
+| push-coverage     | `push-coverage.yml`     | push                                          | Go / 前端全量覆盖率，`testing:coverage` 上报                                  |
+| pull-coverage     | `pull-coverage.yml`     | PR                                            | Go / 前端增量覆盖率（`diffLines` 仅 PR 事件计算）                             |
+| release           | `release.yml`           | `web_trigger_release` / `api_trigger_release` | 下载 GitHub Release 产物并镜像到 CNB；无定时任务                              |
+| docker            | `docker.yml`            | `crontab: 0 8 * * *` / `web_trigger_docker`   | 复用发布版本门禁，构建并推送 Linux amd64/arm64 服务端镜像到 CNB Docker 制品库 |
+| cnb-sechook       | `cnb-sechook.yml`       | PR                                            | 敏感信息 / 代码扫描摘要                                                       |
+| code-review       | `code-review.yml`       | PR                                            | AI 代码评审（`deepseek-v4.1-flash`，可评论到 PR）                             |
+| sca-vulnerability | `sca-vulnerability.yml` | PR                                            | 开源组件漏洞扫描，`failOnSeverity: high`                                      |
+| sca-license       | `sca-license.yml`       | PR                                            | License 扫描，`failOnSeverity: high`                                          |
+| sca-sbom          | `sca-sbom.yml`          | PR                                            | 生成 SBOM Delta 到 `.cnb-sca/sbom-delta.json`                                 |
+| codewiki          | `codewiki.yml`          | `tag_push`                                    | 生成 Code Wiki 到 `codewiki/`                                                 |
+| knowledge-base    | `knowledge-base.yml`    | push / issue.open / issue.comment             | 把 `docs/**/*.md` + README / CONTRIBUTING / SECURITY / CHANGELOG 入库知识库   |
 
 CNB 的检查与覆盖率流水线统一用 `docker.image: docker.cnb.cool/dtapp/golang/wails3`（不再现场 build Dockerfile），并用 copy-on-write 卷缓存 `/root/.cache/go-build`、pnpm store、`/go/pkg/mod`。
 
-## 4. CNB 发布同步
+## 4. CNB 发布同步与 Docker 镜像
 
-| 平台 | 触发                                                             | 产物                         |
-|------|------------------------------------------------------------------|------------------------------|
-| CNB  | GitHub `sync-cnb` 调 CNB Open API（event `api_trigger_release`） | CNB Release，正文镜像 GitHub |
+| 平台        | 触发                                                             | 产物                         |
+|-------------|------------------------------------------------------------------|------------------------------|
+| CNB Release | GitHub `sync-cnb` 调 CNB Open API（event `api_trigger_release`） | CNB Release，正文镜像 GitHub |
+| CNB Docker  | 每天北京时间 08:00，或页面按钮 `web_trigger_docker`              | `docker.cnb.cool/dtapp/kai`  |
 
 共同约束：
 
-- 从 GitHub Release 下载产物，不重新编译。
-- 会把正文里的 GitHub 链接替换成 CNB 链接。
-- `SYNC_CNB_TOKEN` 未配置时同步 job 跳过，不影响 GitHub Release。
+- CNB Release 从 GitHub Release 下载产物，不重新编译，并把正文里的 GitHub 链接替换成 CNB 链接。
 - CNB Release 没有定时任务；它依赖 GitHub 发布完成后触发，或通过页面按钮手动执行。
+- CNB Docker 复用同一版本门禁独立构建，使用原生 amd64 / arm64 Runner 分别产出镜像并通过 `cnbcool/manifest` 合并；正式版更新 `latest`，预发布只推送版本标签，不经过 `api_trigger_release`。
+- `SYNC_CNB_TOKEN` 未配置时同步 job 跳过，不影响 GitHub Release。
 
 ## 5. 覆盖率三处口径
 

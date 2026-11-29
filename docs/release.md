@@ -1,13 +1,13 @@
 # 发布手册
 
-> status: 有效 · last_verified: 2026-11-26 · 基线 `c33e035`（master）
+> status: 有效 · last_verified: 2026-11-29 · 基线 `0d9fede`（master）
 
 只讲发版。CI 总览见 `ci/README.md`；secret 的权限与轮换见 `security-privacy.md`；更新器匹配规则见 `configuration.md` §4.4。
 
 ## 1. 版本规则
 
 - 版本形如 `vMAJOR.MINOR.PATCH`，当前是 `v0.2.x`（最新 tag `v0.2.7`）。
-- 版本号在 Release 工作流里输入：手动触发（`workflow_dispatch`）人工填写；GitHub 定时触发（每天 UTC 00:00，即北京时间 08:00）自动生成 nightly 版本（见下）。CNB Release 没有定时任务，只由 GitHub API 或页面按钮触发，用于镜像 GitHub 已发布产物。
+- 版本号在 Release 工作流里输入：手动触发（`workflow_dispatch`）人工填写；GitHub 定时触发（每天 UTC 00:00，即北京时间 08:00）自动生成 nightly 版本（见下）。CNB Release 没有定时任务，只由 GitHub API 或页面按钮触发，用于镜像 GitHub 已发布产物；CNB Docker 镜像有独立定时任务，不依赖 GitHub 通知。
 - 输入 `0.2.8` 与 `v0.2.8` 等价，统一归一成 tag `v0.2.8`。GitHub 由 `dtapps/release-version-action@main`、CNB 由 `docker.cnb.cool/dtapp/plugins/release-version:latest` 在版本门禁中归一化与校验。
 - 只允许字母、数字和 `. _ + -`；引号、分号、`@`、`/` 会被拒绝，避免拼出非法 tag 或破坏 Release 配置。
 - `buildinfo.Version` 由同一版本号经 `-ldflags` 注入，**不带** `v`；`v` 只属于 tag，不属于二进制版本串。
@@ -67,7 +67,7 @@ Actions → Release → Run workflow
 
 `prerelease` 输入已移除：是否预发布只由版本号后缀决定。布尔输入会和版本号打架 （曾出现 `v0.2.8-rc.1` 没勾 prerelease、正文按正式版渲染的情况）。
 
-job 顺序（`prepare` / `build` / `build-linux` / `release` / `announce` / `sync-cnb` / `notify` 均显式 `needs: version-gate`）：
+job 顺序（`prepare` / `build` / `build-linux` / `release` / `announce` / `sync-cnb` / `notify` 均显式依赖版本门禁或前置 job）：
 
 1. `version-gate`：独立 job，生成统一的 `BUILD_TIME`（`scripts/get-build-time.sh`）与 nightly 日期 → `dtapps/release-version-action@main` 解析版本并校验 Tag → 输出 `tag` / `prerelease` / `version` / `version_base` / `version_pkg`；失败则后续 job 全部不启动。
 2. `prepare`：复用门禁输出，补充 `git_commit` / `commit_sha` / `release_title` 等构建参数。
@@ -103,6 +103,14 @@ Linux 单独成 `build-linux` job，跑在组织镜像 `ghcr.io/dtapps/golang/wa
 容器内没有 `/dev/fuse`，靠 `APPIMAGE_EXTRACT_AND_RUN=1` 让 appimagetool 解包运行； 容器内进程是 root、工作区属主是 runner 用户，所以要先 `git config --add safe.directory`，否则 `go build` 的 VCS 盖章会失败。
 
 SQLite 驱动：Windows 用 `modernc.org/sqlite`（纯 Go，`CGO_ENABLED=0`）；macOS / Linux 用 `sqlite_mattn` + `CGO_ENABLED=1`（`EXTRA_TAGS=sqlite_mattn`）。
+
+### 3.1 Docker 镜像
+
+- GitHub：独立工作流 `.github/workflows/docker.yml`，每日 UTC 00:00 或手动触发，推送至 `ghcr.io/dtapps/kai`。
+- CNB：独立工作流 `.cnb/workflows/docker.yml`，每天北京时间 08:00 或页面按钮独立触发，推送至 `docker.cnb.cool/dtapp/kai`。
+- 两端都复用发布版本门禁；镜像标签使用不带 `v` 的 `version`，正式版同时更新 `latest`，预发布只推送版本标签。
+- 构建文件为 Wails 生成的 `build/docker/Dockerfile.server`，保持原样；通过 `make deps-node` / `make build-frontend` 生成 `frontend/dist`，使用与 Release 相同的 CI 镜像作为 Go 构建阶段。
+- GitHub 使用原生 `ubuntu-26.04` / `ubuntu-26.04-arm` Runner 分别构建，再通过 `docker buildx imagetools create` 合并；CNB 使用原生 amd64 / arm64 Runner 分别构建，再通过 `cnbcool/manifest` 合并。版本、构建时间与提交信息写入 OCI labels。
 
 ## 4. 产物与签名
 
@@ -158,7 +166,7 @@ GitHub Release 发布成功后，`release.yml` 的 `sync-cnb` job 触发 CNB 同
 | CNB  | `sync-cnb` 调 `POST /-/build/start`，event `api_trigger_release` | `SYNC_CNB_TOKEN`、可选 `CNB_API_ENDPOINT` | 跳过     |
 
 - CNB 侧 `.cnb/workflows/release.yml` 的 `api_trigger_release` 会下载 GitHub 产物、调用 `scripts/ci/delete-release.sh --platform cnb` 删除同名 Release/Tag、重建 Release 并上传附件；是否预发布同样由版本号后缀推导（`pre_release` 传了也不采信）。
-- CNB Release 没有定时任务。它依赖 GitHub 发布完成后通过 API 触发，或通过 `.cnb/web_trigger.yml` 的页面按钮手动执行。
+- CNB Release 没有定时任务。它依赖 GitHub 发布完成后通过 API 触发，或通过 `.cnb/web_trigger.yml` 的页面按钮手动执行；CNB Docker 镜像独立定时执行，不经过 `api_trigger_release`。
 - 同步 job“尽力而为”：失败只打 `::warning::`，不回滚 GitHub Release。
 
 两端一致性约定：

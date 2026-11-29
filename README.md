@@ -83,6 +83,7 @@
 - **正式发布**：手动触发 Release 工作流并输入版本号，构建 macOS / Windows 双平台（arm64 + amd64）并发布 GitHub Release
 - **预发布**：版本号后缀带 `-rc.N` / `-beta.N` / `-alpha.N` / `-nightly.YYYYMMDD`（如 `0.2.8-nightly.20260101`）即为预发布，不用勾选开关；每日 UTC 00:00 自动生成 nightly 版本
 - 构建产物从 GitHub Release 同步到 CNB
+- **Docker 镜像**：每天定时或手动输入版本号独立构建 Linux `amd64` / `arm64` 多架构镜像，GitHub 推送至 `ghcr.io/dtapps/kai`，CNB 推送至 `docker.cnb.cool/dtapp/kai`；正式版同时更新 `latest`
 
 ## 5. 文档
 

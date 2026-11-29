@@ -21,6 +21,22 @@ branch:
             type: input
             default: nightly
 
+      - name: 构建 Docker 镜像
+        description: 构建并推送服务端镜像到 CNB Docker 制品库，当前版本：${version}（正式版同时更新 latest）
+        event: web_trigger_docker
+        permissions:
+          roles:
+            - owner
+            - master
+            - developer
+        inputs:
+          version:
+            name: 镜像版本
+            description: 请输入版本号，如 v1.2.3；预发布版本请带 rc/beta/alpha/nightly 后缀，填 nightly 自动推导当天夜间构建版本
+            required: true
+            type: input
+            default: nightly
+
       - name: 生成 Code Wiki
         description: 重新分析仓库并生成 Code Wiki 文档
         event: web_trigger_codewiki # 触发的 CI 事件名

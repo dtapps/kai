@@ -8,6 +8,7 @@
 # 不能把锚点定义放这里、引用放 release.yml。
 include:
   - .cnb/workflows/announcement-cleanup.yml
+  - .cnb/workflows/build-image.yml
   - .cnb/workflows/pull-coverage.yml
   - .cnb/workflows/push-coverage.yml
   - .cnb/workflows/push.yml

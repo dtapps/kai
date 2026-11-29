@@ -31,7 +31,7 @@ A translation tool that lives in the system tray, with input translation, screen
 - **OCR**: macOS uses the system offline recognition (Vision, no install needed); local tesseract is optional. OCR is currently only reachable through the screenshot-translation entry on macOS; Windows has no screenshot entry
 - **Auto-read clipboard**: when enabled, the input-translation shortcut reads the clipboard directly and translates it without simulating the copy key; the copy key is suspended while this is on to avoid double triggering
 - **UI language**: built-in Chinese / English, follows the system or switches in Settings
-- **Auto update**: silent check on startup + "Check for Updates" in the tray menu; the update source defaults to UI language (Chinese → CNB, English → GitHub) and can also be set manually; the pre-release channel is on by default and receives pre-release builds
+- **Auto update**: silent check on startup + "Check for Updates" in the tray menu; choose the update source in Settings → General (GitHub by default). Builds without a CNB token show CNB as disabled. The pre-release channel is on by default and receives pre-release builds
 
 ## 2. Anonymous Analytics (PostHog)
 

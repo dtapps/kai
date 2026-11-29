@@ -106,6 +106,7 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	// 更新器开关：预发布通道 / 自动更新 / 更新完自动重启。
 	// 预发布每次检测时实时读取，自动更新由后台调度循环每轮读取，均无需重启即生效。
 	cur.Updater = cfg.Updater
+	cur.Updater.Normalize(cur.UpdaterCNBTokenConfigured)
 	// 前端只维护保留天数；http_log.enabled 仍由 settings.json 控制，避免误关日志。
 	cur.HttpLog.RetentionDays = cfg.HttpLog.RetentionDays
 	if err := w.settingsSvc.Save(); err != nil {

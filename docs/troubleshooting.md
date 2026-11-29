@@ -136,19 +136,20 @@ grep -n '"deepl"\|"openai"\|"baidu"' -A30 internal/engine/engine.go
 
 - 启动检查有 1–3 分钟随机延迟，属正常。
 - 托盘菜单「检查更新」可手动触发。
-- 中文界面默认走 CNB，英文走 GitHub；CNB 匿名请求可能 401。临时改 `settings.json`：
+- 更新源在「设置 → 通用」选择，默认 GitHub，与界面语言无关；CNB 选项需要构建期配置 `CNB_TOKEN`，否则会显示为禁用。
+- 需要临时切换时，可手改 `settings.json`（热重载后下一次检查更新生效，无需重启）：
 
 ```json
 "updater": { "prerelease": true, "source": "github" }
 ```
 
-改完重启（`SetSource` 只在启动时调用）。
+- CNB 请求返回 401 时，确认构建包含有效的只读 `CNB_TOKEN`，或切换到 GitHub。
 
 ### 6.2 预发布版本检测不到
 
-- 预发布 Release 必须带 `BUILD_TIME` 与 `GIT_COMMIT` 两个附件；缺了会报「预发布版本缺少 git commit / build time 附带文件」。
-- 确认托盘「预发布版」已勾选。
-- 确认本地构建时间/commit 与远端比较逻辑；开发构建没有有效 `BuildTime` 时会跳过 nightly 比较。
+- 预发布 Release 的 `SHA256SUMS` 必须包含 `# build_time=` 与 `# git_commit=` 注释；缺少时无法可靠判断是否需要更新。
+- 确认设置页或托盘的「预发布版」已勾选。
+- 开发构建没有有效 `BuildTime` 时会跳过预发布比较。
 
 ### 6.3 下载完成但更新失败
 
@@ -168,9 +169,10 @@ grep -n '"deepl"\|"openai"\|"baidu"' -A30 internal/engine/engine.go
 
 - 语言/主题：保存即生效；手改文件会热重载。
 - 快捷键：保存后重注册；手改文件需重启。
-- 代理/DNS/HTTP 日志开关/更新源：重启。
+- 代理/DNS/HTTP 日志开关：重启。
+- 更新源与预发布通道：保存或手改文件热重载后，下一次检查更新生效。
 - HTTP 日志保留天数：设置页保存后立即清理一次；手改文件热重载生效。
-- `proxy` / `http_log.enabled` / `log` / `updater` / `dns_configs` 没有设置页 UI，只能改 `settings.json`；`SaveConfig` 不会回写它们（`http_log.retention_days` 除外）。
+- `proxy` / `http_log.enabled` / `log` / `dns_configs` 没有设置页 UI，只能改 `settings.json`；`SaveConfig` 不会回写它们（`http_log.retention_days` 除外）。
 - `dns_configs` 还会被 `writeConfig` 丢弃（已知缺陷）。
 
 ### 7.3 重置

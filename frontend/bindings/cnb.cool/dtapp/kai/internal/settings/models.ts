@@ -226,6 +226,11 @@ export interface Settings {
     "updater": UpdaterConfig;
 
     /**
+     * UpdaterCNBTokenConfigured CNB 更新 token 是否可用（构建期注入，不持久化）。
+     */
+    "updater_cnb_token_configured": boolean;
+
+    /**
      * AnalyticsEnabled 匿名使用统计开关（默认关闭，opt-in）。开启后不初始化 PostHog client、不上报任何数据。
      * 配置文件与前端 UI 共用此字段（Go 读 settings.json，前端经 GetConfig/SaveConfig 读写）。
      */
@@ -283,11 +288,8 @@ export interface UpdaterConfig {
     "auto_restart": boolean;
 
     /**
-     * Source 指定更新检测源：空 / "github" / "cnb"。
-     *   - 空（默认）：沿用当前逻辑，按界面语言自动选源（英文走 GitHub，中文走 CNB）。
-     *   - "github"：强制只走官方 GitHub（含 SHA256SUMS 校验）。
-     *   - "cnb"：强制只走 CNB 镜像（需 cnbToken，匿名 401 / 网络不可达即视为「无更新」）。
-     * 注意：仅影响「检测 / 下载源」选择，不影响 updater 自身的安装行为。
+     * Source 指定更新检测源："github" / "cnb"，默认 "github"。
+     * 检测、下载与校验均使用该源，与界面语言无关；CNB 需要内置 token。
      */
     "source": string;
 }

@@ -128,7 +128,7 @@
 - 版本规则（当前 `v0.2.x`）、tag 与 `VERSION` 的关系；
 - GitHub Release 工作流：手动输入 version / nsis_version（构建提交由本次触发确定，CNB 同步不接收 commit 参数；是否预发布由版本号后缀 `-rc` / `-beta` / `-alpha` / `-nightly` 判定）；产物矩阵（darwin/win × amd64/arm64，dmg / nsis / msix）、Windows Authenticode 签名 secret、macOS 公证（如有）；
 - 发布后同步链：CNB（`.cnb/workflows/release.yml`）；同步 secret 缺失时的降级行为；GitLab / GitCode / Gitea / Gitee 不发布 Release；
-- 更新源（GitHub / CNB）与界面语言的对应关系、预发布通道判断逻辑；
+- 更新源（GitHub / CNB）的页面配置、Token 可用性、预发布通道判断逻辑；
 - 失败排查与回滚（删 tag / 重跑 job / 手动触发同步）；
 - 每季度校验一次发布 checklist。
 
@@ -239,7 +239,7 @@ docs/
 | 0007 | 翻译/更新窗口改原生标题栏，关闭清空走事件                               | `2026-08-20.md`、`2026-09-01.md`           |
 | 0008 | 覆盖率平台取舍：保 CNB + Codecov + Coveralls，删 GitLab 覆盖率          | `.gitlab-ci.yml` 头注释、`2026-10-24` 提交 |
 | 0009 | Markdown 用 markdownfmt 取代 prettier                                   | 提交 `b76ad72`                             |
-| 0010 | 更新源双 provider（GitHub/CNB）按界面语言路由                           | `2026-08-15.md`、`README.md §4`            |
+| 0010 | 更新源双 provider（GitHub/CNB）按页面配置路由                             | `2026-08-15.md`、`README.md §1`            |
 
 ---
 

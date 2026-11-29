@@ -80,6 +80,9 @@ export const zh = {
     httpLogRetentionHint: '定期删除 httplog.db 中超过保留天数的 HTTP 请求日志；设为 0 表示不清理。',
     httpLogRetentionUnit: '天',
     updater: '更新',
+    updaterSource: '更新源',
+    updaterSourceHint: '选择用于检查、下载和校验更新的来源，与界面语言无关；保存后立即生效。',
+    updaterSourceCNBDisabled: '当前构建未配置 CNB Token，无法使用 CNB 更新源。',
     updaterPrerelease: '检查预发布版本',
     updaterPrereleaseHint:
       '开启后同时检测预发布版（-rc / -beta / -alpha / -nightly），并取其中最近发布的一个；关闭则只检测正式版。',

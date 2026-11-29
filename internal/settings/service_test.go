@@ -63,6 +63,9 @@ func TestDefaultSettings(t *testing.T) {
 	if d.Updater.CheckIntervalHours != 6 || !d.Updater.AutoRestart {
 		t.Fatalf("Updater.CheckIntervalHours 应默认 6 小时、AutoRestart 应默认开启: %+v", d.Updater)
 	}
+	if d.Updater.Source != UpdaterSourceGitHub {
+		t.Fatalf("Updater.Source 应默认 github，实际为 %q", d.Updater.Source)
+	}
 	// 隐私优先：匿名统计必须默认关闭。
 	if d.AnalyticsEnabled {
 		t.Fatal("AnalyticsEnabled 必须默认 false（opt-in）")
@@ -182,6 +185,31 @@ func TestPartialConfigFillsDefaults(t *testing.T) {
 	}
 	if cfg.Hotkeys.Input.Key != "Alt+A" || !cfg.Hotkeys.Input.Enabled {
 		t.Fatalf("嵌套结构默认值丢失: %+v", cfg.Hotkeys.Input)
+	}
+}
+
+func TestUpdaterSourceNormalize(t *testing.T) {
+	tests := []struct {
+		name       string
+		source     string
+		configured bool
+		want       string
+	}{
+		{name: "default", want: UpdaterSourceGitHub},
+		{name: "auto no longer supported", source: "auto", want: UpdaterSourceGitHub},
+		{name: "invalid", source: "unknown", want: UpdaterSourceGitHub},
+		{name: "github", source: " GITHUB ", want: UpdaterSourceGitHub},
+		{name: "cnb without token", source: "cnb", want: UpdaterSourceGitHub},
+		{name: "cnb with token", source: " CNB ", configured: true, want: UpdaterSourceCNB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := UpdaterConfig{Source: tt.source}
+			u.Normalize(tt.configured)
+			if u.Source != tt.want {
+				t.Fatalf("Source = %q, want %q", u.Source, tt.want)
+			}
+		})
 	}
 }
 

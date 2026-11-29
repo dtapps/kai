@@ -44,7 +44,7 @@
 | `http_log`            | `{enabled:true, retention_days:7}`                     | HTTP 请求日志开关与保留天数                    | 保留天数在通用页 |
 | `log`                 | `{level:"info", retention_days:30, compress:true}`     | 主日志等级、保留天数、归档压缩                 | 无               |
 | `proxy`               | `{enabled:false, protocol:"http", port:8080, ...}`     | HTTP/HTTPS/SOCKS5 代理                         | 无               |
-| `updater`             | `{prerelease:true, source:""}`                         | 预发布通道；更新源 `""`（自动）/`github`/`cnb` | 预发布在托盘     |
+| `updater`             | `{prerelease:true, check_interval_hours:6, auto_restart:true, source:"github"}` | 预发布通道、检查间隔、自动重启；更新源 `github`/`cnb` | 更新设置在通用页 |
 | `analytics_enabled`   | bool `false`                                           | 匿名统计开关（opt-in）                         | 有               |
 | `analytics_installed` | bool `false`                                           | 是否已发过 `app_installed`（内部标记）         | 无               |
 | `dns_configs`         | array `[]`                                             | 自定义 DNS：`[{enabled, servers:["1.1.1.1"]}]` | 无               |
@@ -54,9 +54,9 @@
 ### 2.2 热重载与写回
 
 - 文件变更由 fsnotify 监听，**防抖 500ms**；`saving` 标记避免自身写盘触发回调（`internal/settings/service.go:283`）。
-- 热重载后的回调只同步：后端 i18n 语言、日志等级/保留/压缩、HTTP 日志保留天数、更新器语言/主题。**不会**重新注册全局快捷键，也**不会**重建引擎 HTTP 客户端或更新器实例。
+- 热重载后的回调只同步：后端 i18n 语言、日志等级/保留/压缩、HTTP 日志保留天数。**不会**重新注册全局快捷键，也**不会**重建引擎 HTTP 客户端或更新器实例；更新源和预发布通道由 provider 每次检测时实时读取。
 - `writeConfig` 用全新 viper 实例只写已知字段，因此文件里已废弃的旧 key 会被清掉。
-- 前端 `SaveConfig` 只回写固定子集：`language`、`theme`、`default_to`、`default_from`、`hotkeys`、`tts`、`execkeys`、`auto_clipboard`、`copy_key_snapshot`、`analytics_enabled`、`http_log.retention_days`（`internal/service/config_wrapper.go:79`）。`proxy`、`http_log.enabled`、`log`、`updater`、`dns_configs` 不会从前端保存。
+- 前端 `SaveConfig` 只回写固定子集：`language`、`theme`、`default_to`、`default_from`、`hotkeys`、`tts`、`execkeys`、`auto_clipboard`、`copy_key_snapshot`、`analytics_enabled`、`http_log.retention_days`、`updater`（`internal/service/config_wrapper.go`）。`proxy`、`http_log.enabled`、`log`、`dns_configs` 不会从前端保存。
 
 ### 2.3 生效时机
 
@@ -68,8 +68,9 @@
 | HTTP 日志开关               | 启动时 `httplogstore.Init`；改后需重启                                            |
 | HTTP 日志保留天数           | 设置页保存后立即清理一次并更新定时任务；手改文件热重载生效                        |
 | 日志等级 / 保留 / 压缩      | 热重载立即生效                                                                    |
-| 更新源 `updater.source`     | 启动时 `SetSource`；改后需重启                                                    |
-| 预发布 `updater.prerelease` | 托盘复选框写配置；更新器 provider 启动时读取，改后需重启                          |
+| 更新源 `updater.source`     | 设置页保存或文件热重载后，下次检测立即使用新源，无需重启                      |
+| 预发布 `updater.prerelease` | 设置页或托盘保存后，下次检测立即生效，无需重启                                  |
+| 检查间隔 `updater.check_interval_hours` | 启动时生效；从正数改为 `0` 会立即停止周期检查，从 `0` 改回正数需重启 |
 | 匿名统计                    | 设置页开关立即生效；关闭后断开 PostHog 连接                                       |
 
 ## 3. 引擎配置（`config.db`）
@@ -141,13 +142,15 @@ CREATE TABLE engines (
 ### 4.4 更新源
 
 ```json
-"updater": { "prerelease": true, "source": "" }
+"updater": { "prerelease": true, "check_interval_hours": 6, "auto_restart": true, "source": "github" }
 ```
 
-- `source` 为空：按界面语言自动选源，中文走 CNB，其它走 GitHub（`pkg/wails-updater-providers/mirror_provider.go` 的 `decideSource`）。
-- `source: "github"`：只走 GitHub，下载后用 `SHA256SUMS` 校验。
-- `source: "cnb"`：只走 CNB；匿名请求可能 401，需内置 `CnbToken`。
-- 预发布判断：stable 比 tag，预发布比 `BUILD_TIME` / `GIT_COMMIT` 附带文件。
+- 在「设置 → 通用 → 更新源」选择 GitHub 或 CNB，默认 GitHub，与界面语言无关；保存后下一次检查更新即生效。
+- `source: "github"`：检测、下载与校验均只使用 GitHub。
+- `source: "cnb"`：检测、下载与校验均只使用 CNB，需要构建期配置 `CNB_TOKEN`。
+- 未配置 `CNB_TOKEN` 时，CNB 选项仍显示但禁用；无效更新源或缺少 Token 的 CNB 配置会规范化为 GitHub。
+- `updater_cnb_token_configured` 仅用于前端判断 CNB 是否可用，不持久化，也不暴露 Token。
+- 预发布判断：stable 比 tag，预发布比 `SHA256SUMS` 注释中的 `build_time` / `git_commit`。
 - 更新资源只匹配 `updater-` 前缀的压缩包（`NewUpdaterAssetMatcher`），安装包不参与自更新。
 
 ## 5. 构建期变量

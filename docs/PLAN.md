@@ -162,7 +162,7 @@ kai/
 
 ### 4.7 自动更新
 
-- `pkg/wails-updater-providers` 提供 GitHub / CNB 双 provider，按界面语言选源（中文 → CNB，英文 → GitHub），可手动指定。
+- `mirror_updater.go` 提供 GitHub / CNB 双源，按「设置 → 通用」的 `updater.source` 选源，默认 GitHub，与界面语言无关。
 - 预发布通道默认开启；stable 用 tag 比较，预发布用构建时间/commit 比较。
 - 启动静默检查 + 托盘「检查更新」；内置更新窗口，下载完成后重启生效。
 

@@ -11,6 +11,8 @@
   import { THEME, type ThemeMode } from '../../constants/theme';
   import { track } from '../../utils/analytics';
 
+  type UpdaterSource = 'github' | 'cnb';
+
   let { curLang = $bindable<LangCode>(Lang.ZHCN) }: { curLang: LangCode } = $props();
 
   // 匿名统计开关：初始值从配置读取，变更经 SaveConfig 落盘（Go 侧 analytics 据此决定是否上报）。
@@ -23,6 +25,9 @@
   let updaterPrerelease = $state(true);
   let updaterAutoRestart = $state(true);
   let updaterInterval = $state(6);
+  let updaterSource = $state<UpdaterSource>('github');
+  let updaterCNBTokenConfigured = $state(false);
+  let updaterSourceSaving = $state(false);
 
   const themeOptions = $derived.by<{ mode: ThemeMode; label: string }[]>(() => [
     { mode: THEME.Auto, label: t('settings.themeAuto') },
@@ -41,7 +46,9 @@
           updaterPrerelease = u.prerelease ?? true;
           updaterAutoRestart = u.auto_restart ?? true;
           updaterInterval = u.check_interval_hours ?? 6;
+          updaterSource = u.source === 'cnb' && cfg.updater_cnb_token_configured ? 'cnb' : 'github';
         }
+        updaterCNBTokenConfigured = cfg.updater_cnb_token_configured ?? false;
       }
     } catch {
       /* 忽略读取失败，回退默认关 */
@@ -109,6 +116,26 @@
       // 保存失败：回滚开关显示，避免界面与 settings.json 不一致。
       if (field === 'prerelease') updaterPrerelease = !enabled;
       else updaterAutoRestart = !enabled;
+    }
+  }
+
+  async function changeUpdaterSource(e: Event) {
+    const source = (e.target as HTMLSelectElement).value as UpdaterSource;
+    const previous = updaterSource;
+    updaterSource = source;
+    updaterSourceSaving = true;
+    try {
+      const cfg = (await GetConfig()) ?? ({} as any);
+      await SaveConfig({
+        ...cfg,
+        updater: { ...(cfg.updater ?? {}), source },
+      } as any);
+      track('feature_toggled', { feature: 'updater_source', enabled: source === 'cnb' });
+    } catch (err) {
+      updaterSource = previous;
+      console.error(t('log.generalSaveUpdaterFailed'), err);
+    } finally {
+      updaterSourceSaving = false;
     }
   }
 
@@ -199,10 +226,28 @@
   </div>
 </div>
 
-<div class="u-card u-card--panel p-5">
+<div class="u-card u-card--panel mb-5 p-5">
   <div class="mb-4 text-sm font-medium">{t('settings.updater')}</div>
 
-  <div class="flex items-start justify-between gap-6">
+  <div>
+    <div class="text-sm">{t('settings.updaterSource')}</div>
+    <p class="u-muted mt-1 text-xs">{t('settings.updaterSourceHint')}</p>
+    <select
+      class="u-field u-select mt-2 w-full max-w-[240px] px-3 py-2 text-sm"
+      value={updaterSource}
+      onchange={changeUpdaterSource}
+      disabled={updaterSourceSaving}
+      aria-label={t('settings.updaterSource')}
+    >
+      <option value="github">GitHub</option>
+      <option value="cnb" disabled={!updaterCNBTokenConfigured}>CNB</option>
+    </select>
+    {#if !updaterCNBTokenConfigured}
+      <p class="u-muted mt-2 text-xs">{t('settings.updaterSourceCNBDisabled')}</p>
+    {/if}
+  </div>
+
+  <div class="u-border-t mt-4 flex items-start justify-between gap-6 pt-4">
     <div>
       <div class="text-sm">{t('settings.updaterPrerelease')}</div>
       <p class="u-muted mt-1 text-xs">{t('settings.updaterPrereleaseHint')}</p>

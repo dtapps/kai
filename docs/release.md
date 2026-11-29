@@ -175,9 +175,9 @@ GitHub Release 发布成功后，`release.yml` 的 `sync-cnb` job 触发 CNB 同
 
 - 更新器只匹配 `updater-` 前缀的 `.zip` / `.tar.gz`，并按平台/架构字符串过滤（`pkg/wails-updater-providers/matcher.go`）。
 - 稳定版：比较 tag。
-- 预发布：读取 Release 附带的 `GIT_COMMIT` / `BUILD_TIME` 文件，与本地构建时间/commit 比较；缺文件会报「预发布版本缺少 git commit / build time 附带文件」。
+- 预发布：读取 `SHA256SUMS` 注释中的 `git_commit` / `build_time`，与本地构建时间/commit 比较；缺少时跳过该预发布更新。
 - 下载后校验 `SHA256SUMS`。
-- 中文界面默认走 CNB，英文默认走 GitHub；可用 `settings.json` 的 `updater.source` 强制。
+- 更新源在「设置 → 通用」配置，默认 GitHub，与界面语言无关；CNB 需要构建期配置只读 `CNB_TOKEN`。检测、下载与校验均使用所选源。
 
 ## 7. 回滚与补发
 

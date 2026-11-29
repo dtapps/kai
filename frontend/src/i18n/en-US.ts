@@ -84,6 +84,11 @@ export const en: Dict = {
       'Periodically delete HTTP request logs in httplog.db older than the retention period; set to 0 to disable cleanup.',
     httpLogRetentionUnit: 'days',
     updater: 'Updates',
+    updaterSource: 'Update source',
+    updaterSourceHint:
+      'Choose where updates are checked, downloaded, and verified, independent of interface language. Changes apply immediately.',
+    updaterSourceCNBDisabled:
+      'This build has no CNB token configured, so the CNB update source is unavailable.',
     updaterPrerelease: 'Include pre-releases',
     updaterPrereleaseHint:
       'Also check pre-release builds (-rc / -beta / -alpha / -nightly) and offer the most recently published one; turn off to only track stable releases.',

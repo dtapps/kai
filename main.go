@@ -128,6 +128,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("加载设置失败: %v", err)
 	}
+	settingsService.Get().UpdaterCNBTokenConfigured = strings.TrimSpace(buildinfo.CnbToken) != ""
+	if err := settingsService.Save(); err != nil {
+		log.Fatalf("规范化更新设置失败: %v", err)
+	}
 	// 初始化匿名统计（加载设备 ID；是否实际上报由开关 + 构建模式在 Track 时判定）。
 	analytics.Init(dataDir, settingsService)
 	logCfg := settingsService.Get().Log
@@ -528,8 +532,9 @@ func main() {
 			return -1
 		},
 	}, updaterCheckClient, updaterDownloadClient, buildinfo.BuildTime, buildinfo.GitCommit, buildinfo.CnbToken,
-		// 预发布通道开关实时读取设置：设置中心/托盘切换后下一次检测即生效，无需重启。
-		func() bool { return settingsService.Get().Updater.Prerelease })
+		// 预发布通道与更新源均实时读取设置：保存后下一次检测即生效，无需重启。
+		func() bool { return settingsService.Get().Updater.Prerelease },
+		func() string { return settingsService.Get().Updater.Source })
 	if err != nil {
 		slog.Error(i18n.T("log.updater_init_failed"), "error", err)
 	} else if err := app.Updater.Init(updater.Config{

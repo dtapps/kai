@@ -24,29 +24,29 @@
 # 用 cnb:await 等待它。cnb:resolve / cnb:await 按 key 配对，只能放在 stages 中
 # （不能放 endStages / failStages）；门禁失败时不会 resolve，await 会被死锁检测终止。
 .version_gate: &version_gate
-  name: 版本门禁
+  name: 版本号门禁
   runner:
     tags: cnb:arch:amd64 # 指定 Runner 必须有这个标签
-  docker:
-    image: docker.cnb.cool/dtapp/plugins/release-version:latest
   stages:
     - name: 解析版本号
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
       settings:
         mode: parse
         version: ${version}
+        # 手动填 nightly 时要按最近正式版推导基版本，需要完整 tag 列表。
         fetch_tags: true
         nightly_fallback: zero
       exports:
-        tag: INTERIOR_VERSION
-        prerelease: PRE_RELEASE
-        version_base: INTERIOR_VERSION_BASE
-        version_pkg: INTERIOR_VERSION_PKG
+        tag: RESOLVED_TAG
+        prerelease: RESOLVED_PRERELEASE
 
     - name: 校验版本号与 Tag
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
       settings:
         mode: validate
-        version: ${INTERIOR_VERSION}
+        version: ${RESOLVED_TAG}
         fetch_tags: true
+        # nightly 同一天重跑允许复用同名 Tag（发布阶段会先删旧 Release/Tag 再重建）。
         allow_existing_nightly: true
 
     - name: 门禁通过，通知发布流水线
@@ -54,10 +54,8 @@
       options:
         key: kai-release-version-gate
         data:
-          tag: ${INTERIOR_VERSION}
-          prerelease: ${PRE_RELEASE}
-          version_base: ${INTERIOR_VERSION_BASE}
-          version_pkg: ${INTERIOR_VERSION_PKG}
+          tag: ${RESOLVED_TAG}
+          prerelease: ${RESOLVED_PRERELEASE}
 
 .trigger_release: &trigger_release
   name: 发布
@@ -98,16 +96,14 @@
     ANNOUNCEMENT_COMMENT_TEXT: |-
       @{{REPOSLUG}}(发版日志助手) 请对比标签 {{PREVIOUSTAG}} 和 {{CURRENTTAG}} 的差异。
   stages:
-    # 等版本门禁通过；resolve 的 data 映射成本流水线环境变量，供后续所有 stage 使用。
+    # 等版本门禁通过，并接收解析后的版本号与预发布标记。
     - name: 等待版本门禁
       type: cnb:await
       options:
         key: kai-release-version-gate
       exports:
-        data.tag: INTERIOR_VERSION
-        data.prerelease: PRE_RELEASE
-        data.version_base: INTERIOR_VERSION_BASE
-        data.version_pkg: INTERIOR_VERSION_PKG
+        tag: INTERIOR_VERSION
+        prerelease: PRE_RELEASE
 
     - name: 同步脚本
       script: |
@@ -132,7 +128,11 @@
 
     - name: 从 GitHub Release 下载构建产物
       script: |
-        TAG="${INTERIOR_VERSION}"
+        TAG="${INTERIOR_VERSION:-}"
+        if [ -z "${TAG}" ]; then
+          echo "错误：发布版本号为空，请检查版本门禁和 release-version 解析阶段"
+          exit 1
+        fi
         GITHUB_API="https://api.github.com/repos/dtapps/kai"
         DOWNLOAD_DIR="dist"
         mkdir -p "${DOWNLOAD_DIR}"

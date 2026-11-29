@@ -104,10 +104,10 @@
       options:
         key: kai-release-version-gate
       exports:
-        tag: INTERIOR_VERSION
-        prerelease: PRE_RELEASE
-        version_base: INTERIOR_VERSION_BASE
-        version_pkg: INTERIOR_VERSION_PKG
+        data.tag: INTERIOR_VERSION
+        data.prerelease: PRE_RELEASE
+        data.version_base: INTERIOR_VERSION_BASE
+        data.version_pkg: INTERIOR_VERSION_PKG
 
     - name: 同步脚本
       script: |

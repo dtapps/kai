@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 
-const { onEvent, handlers, getTheme, setThemeRPC, system, windowApi } = vi.hoisted(() => {
+const { onEvent, handlers, getTheme, setThemeRPC, system } = vi.hoisted(() => {
   const handlers = new Map<string, (data: unknown) => void>();
   return {
     handlers,
@@ -14,11 +14,10 @@ const { onEvent, handlers, getTheme, setThemeRPC, system, windowApi } = vi.hoist
     getTheme: vi.fn(),
     setThemeRPC: vi.fn(),
     system: { IsDarkMode: vi.fn() },
-    windowApi: { SetSystemDefaultTheme: vi.fn(), SetDarkTheme: vi.fn(), SetLightTheme: vi.fn() },
   };
 });
 
-vi.mock('../runtime', () => ({ onEvent, System: system, Window: windowApi }));
+vi.mock('../runtime', () => ({ onEvent, System: system }));
 vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', () => ({
   GetTheme: getTheme,
   SetTheme: setThemeRPC,
@@ -112,7 +111,7 @@ describe('setTheme()', () => {
 });
 
 describe('initTheme()', () => {
-  it('读取后端模式与系统深色偏好，并同步原生标题栏', async () => {
+  it('读取后端模式与系统深色偏好', async () => {
     getTheme.mockResolvedValue(THEME.Dark);
     system.IsDarkMode.mockResolvedValue(true);
 
@@ -121,7 +120,6 @@ describe('initTheme()', () => {
     expect(get(themeMode)).toBe(THEME.Dark);
     expect(get(systemDark)).toBe(true);
     expect(toggle).toHaveBeenLastCalledWith('dark', true);
-    expect(windowApi.SetDarkTheme).toHaveBeenCalled();
   });
 
   it('后端读不到配置时不影响初始化，且仍应用主题', async () => {

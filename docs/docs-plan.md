@@ -239,7 +239,7 @@ docs/
 | 0007 | 翻译/更新窗口改原生标题栏，关闭清空走事件                               | `2026-08-20.md`、`2026-09-01.md`           |
 | 0008 | 覆盖率平台取舍：保 CNB + Codecov + Coveralls，删 GitLab 覆盖率          | `.gitlab-ci.yml` 头注释、`2026-10-24` 提交 |
 | 0009 | Markdown 用 markdownfmt 取代 prettier                                   | 提交 `b76ad72`                             |
-| 0010 | 更新源双 provider（GitHub/CNB）按页面配置路由                             | `2026-08-15.md`、`README.md §1`            |
+| 0010 | 更新源双 provider（GitHub/CNB）按页面配置路由                           | `2026-08-15.md`、`README.md §1`            |
 
 ---
 

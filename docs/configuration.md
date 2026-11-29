@@ -29,25 +29,25 @@
 
 ### 2.1 字段表
 
-| JSON key              | 类型 / 默认值                                          | 含义                                           | 设置页 UI        |
-|-----------------------|--------------------------------------------------------|------------------------------------------------|------------------|
-| `language`            | string `auto`                                          | 界面语言模式：`auto` / `zh-CN` / `en-US`       | 有               |
-| `theme`               | string `auto`                                          | 主题：`auto` / `light` / `dark`                | 有               |
-| `default_to`          | string `zh`                                            | 翻译默认目标语言                               | 翻译窗口         |
-| `default_from`        | string `auto`                                          | 翻译默认源语言（`auto` 自动检测）              | 翻译窗口         |
-| `hotkeys.input`       | `{key:"Alt+A", enabled:true}`                          | 唤起输入翻译窗口的注册键                       | 有               |
-| `hotkeys.screenshot`  | `{key:"Alt+S", enabled:false}`                         | 截图翻译注册键（仅 macOS 可用）                | 有               |
-| `execkeys.copy`       | `{key:"Cmd+C"/"Ctrl+C", enabled:true, fallback:false}` | 执行键：程序模拟按下它完成复制                 | 有               |
-| `auto_clipboard`      | bool `false`                                           | 按输入翻译键时直接读剪贴板，不模拟复制         | 输入窗口         |
-| `copy_key_snapshot`   | object / `null`                                        | 开启自动剪贴板时快照的复制键状态，关闭时恢复   | 无（内部）       |
-| `tts`                 | `{engine:"system", speed:1.0}`                         | 语音合成配置；当前没有使用方与 UI              | 无               |
-| `http_log`            | `{enabled:true, retention_days:7}`                     | HTTP 请求日志开关与保留天数                    | 保留天数在通用页 |
-| `log`                 | `{level:"info", retention_days:30, compress:true}`     | 主日志等级、保留天数、归档压缩                 | 无               |
-| `proxy`               | `{enabled:false, protocol:"http", port:8080, ...}`     | HTTP/HTTPS/SOCKS5 代理                         | 无               |
+| JSON key              | 类型 / 默认值                                                                   | 含义                                                  | 设置页 UI        |
+|-----------------------|---------------------------------------------------------------------------------|-------------------------------------------------------|------------------|
+| `language`            | string `auto`                                                                   | 界面语言模式：`auto` / `zh-CN` / `en-US`              | 有               |
+| `theme`               | string `auto`                                                                   | 主题：`auto` / `light` / `dark`                       | 有               |
+| `default_to`          | string `zh`                                                                     | 翻译默认目标语言                                      | 翻译窗口         |
+| `default_from`        | string `auto`                                                                   | 翻译默认源语言（`auto` 自动检测）                     | 翻译窗口         |
+| `hotkeys.input`       | `{key:"Alt+A", enabled:true}`                                                   | 唤起输入翻译窗口的注册键                              | 有               |
+| `hotkeys.screenshot`  | `{key:"Alt+S", enabled:false}`                                                  | 截图翻译注册键（仅 macOS 可用）                       | 有               |
+| `execkeys.copy`       | `{key:"Cmd+C"/"Ctrl+C", enabled:true, fallback:false}`                          | 执行键：程序模拟按下它完成复制                        | 有               |
+| `auto_clipboard`      | bool `false`                                                                    | 按输入翻译键时直接读剪贴板，不模拟复制                | 输入窗口         |
+| `copy_key_snapshot`   | object / `null`                                                                 | 开启自动剪贴板时快照的复制键状态，关闭时恢复          | 无（内部）       |
+| `tts`                 | `{engine:"system", speed:1.0}`                                                  | 语音合成配置；当前没有使用方与 UI                     | 无               |
+| `http_log`            | `{enabled:true, retention_days:7}`                                              | HTTP 请求日志开关与保留天数                           | 保留天数在通用页 |
+| `log`                 | `{level:"info", retention_days:30, compress:true}`                              | 主日志等级、保留天数、归档压缩                        | 无               |
+| `proxy`               | `{enabled:false, protocol:"http", port:8080, ...}`                              | HTTP/HTTPS/SOCKS5 代理                                | 无               |
 | `updater`             | `{prerelease:true, check_interval_hours:6, auto_restart:true, source:"github"}` | 预发布通道、检查间隔、自动重启；更新源 `github`/`cnb` | 更新设置在通用页 |
-| `analytics_enabled`   | bool `false`                                           | 匿名统计开关（opt-in）                         | 有               |
-| `analytics_installed` | bool `false`                                           | 是否已发过 `app_installed`（内部标记）         | 无               |
-| `dns_configs`         | array `[]`                                             | 自定义 DNS：`[{enabled, servers:["1.1.1.1"]}]` | 无               |
+| `analytics_enabled`   | bool `false`                                                                    | 匿名统计开关（opt-in）                                | 有               |
+| `analytics_installed` | bool `false`                                                                    | 是否已发过 `app_installed`（内部标记）                | 无               |
+| `dns_configs`         | array `[]`                                                                      | 自定义 DNS：`[{enabled, servers:["1.1.1.1"]}]`        | 无               |
 
 字段定义：`Settings`、`HotkeyEntry`、`ExecKeyEntry`、`TTSConfig`、`HttpLogConfig`、`LogConfig`、`ProxyConfig`、`UpdaterConfig`、`DNSConfig`，均在 `internal/settings/service.go`。
 
@@ -60,18 +60,18 @@
 
 ### 2.3 生效时机
 
-| 配置                        | 生效方式                                                                          |
-|-----------------------------|-----------------------------------------------------------------------------------|
-| 语言 / 主题                 | 设置页保存立即生效；手改文件只同步后端 i18n/日志/更新器，前端 UI 与托盘需重启刷新 |
-| 快捷键 / 复制键             | 设置页保存后立即 `Register()` 重注册；手改文件需重启                              |
-| 代理 / DNS                  | 启动时构建 HTTP client；改后需重启（或触发一次引擎重载）                          |
-| HTTP 日志开关               | 启动时 `httplogstore.Init`；改后需重启                                            |
-| HTTP 日志保留天数           | 设置页保存后立即清理一次并更新定时任务；手改文件热重载生效                        |
-| 日志等级 / 保留 / 压缩      | 热重载立即生效                                                                    |
-| 更新源 `updater.source`     | 设置页保存或文件热重载后，下次检测立即使用新源，无需重启                      |
-| 预发布 `updater.prerelease` | 设置页或托盘保存后，下次检测立即生效，无需重启                                  |
-| 检查间隔 `updater.check_interval_hours` | 启动时生效；从正数改为 `0` 会立即停止周期检查，从 `0` 改回正数需重启 |
-| 匿名统计                    | 设置页开关立即生效；关闭后断开 PostHog 连接                                       |
+| 配置                                    | 生效方式                                                                          |
+|-----------------------------------------|-----------------------------------------------------------------------------------|
+| 语言 / 主题                             | 设置页保存立即生效；手改文件只同步后端 i18n/日志/更新器，前端 UI 与托盘需重启刷新 |
+| 快捷键 / 复制键                         | 设置页保存后立即 `Register()` 重注册；手改文件需重启                              |
+| 代理 / DNS                              | 启动时构建 HTTP client；改后需重启（或触发一次引擎重载）                          |
+| HTTP 日志开关                           | 启动时 `httplogstore.Init`；改后需重启                                            |
+| HTTP 日志保留天数                       | 设置页保存后立即清理一次并更新定时任务；手改文件热重载生效                        |
+| 日志等级 / 保留 / 压缩                  | 热重载立即生效                                                                    |
+| 更新源 `updater.source`                 | 设置页保存或文件热重载后，下次检测立即使用新源，无需重启                          |
+| 预发布 `updater.prerelease`             | 设置页或托盘保存后，下次检测立即生效，无需重启                                    |
+| 检查间隔 `updater.check_interval_hours` | 启动时生效；从正数改为 `0` 会立即停止周期检查，从 `0` 改回正数需重启              |
+| 匿名统计                                | 设置页开关立即生效；关闭后断开 PostHog 连接                                       |
 
 ## 3. 引擎配置（`config.db`）
 

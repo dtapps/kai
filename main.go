@@ -94,6 +94,13 @@ func resolveIsDark(theme string, app *application.App) bool {
 	return theme == string(model.ThemeDark)
 }
 
+func applyWindowTheme(theme string, app *application.App) {
+	dark := resolveIsDark(theme, app)
+	setWindowTheme(settingsWindow, dark)
+	setWindowTheme(translateWindow, dark)
+	setWindowTheme(screenshotWindow, dark)
+}
+
 func main() {
 	// ── 阶段一：创建数据目录（最早执行，此时尚不知用户语言，失败文案直接写中文）──
 	// 开发构建（buildinfo.IsDev() 为 true，即 `wails3 dev` / 未注入 VERSION）使用独立的
@@ -344,11 +351,6 @@ func main() {
 		}()
 	})
 
-	// 三个常驻窗口（设置 / 翻译 / 截图）原生标题栏基调：
-	// 创建时按“应用内主题”设置，与更新窗口（updater_window.html）保持一致。
-	// beta.15 的 Wails 在 Go/前端 runtime 均无“运行时切换常驻窗口主题”的公开 API，
-	// 故这里只保证“启动时跟随应用内主题”；运行时实时跟随由前端 theme store 尝试调用
-	// window.runtime.Window.SetDarkTheme 等完成（若运行时支持）。
 	startupDark := resolveIsDark(settingsService.Get().Theme, app)
 	macAppearance := application.NSAppearanceNameAqua
 	winTheme := application.Light
@@ -454,6 +456,11 @@ func main() {
 			app.Event.Emit(kevents.EventWindowClosing, model.WindowScreenshot)
 		}
 		screenshotWindow.Hide()
+	})
+	app.Event.On(kevents.EventThemeChanged, func(e *application.CustomEvent) {
+		if payload, ok := e.Data.(kevents.ThemeChangedPayload); ok {
+			applyWindowTheme(payload.Mode, app)
+		}
 	})
 	registerTray(app, hm, configSvc, settingsService)
 	// 设置中心保存更新开关后重建托盘菜单，保证托盘复选框与设置页显示一致。

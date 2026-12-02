@@ -67,7 +67,7 @@ jobs:
 
       - name: 解析版本号
         id: resolve
-        uses: dtapps/release-version-action@main
+        uses: dtapps/release-version-action@v1.0.2
         env:
           TZ: UTC
         with:
@@ -78,7 +78,7 @@ jobs:
           nightly_fallback: zero
 
       - name: 校验版本号与 tag
-        uses: dtapps/release-version-action@main
+        uses: dtapps/release-version-action@v1.0.2
         with:
           mode: validate
           version: ${{ steps.resolve.outputs.tag }}

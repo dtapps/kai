@@ -47,6 +47,7 @@ on:
 permissions:
   contents: write
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: write # 供 dtapps/golang 在缓存命中但二进制缺失（坏缓存）时删除该缓存条目
 
 # 并发策略：同一分支的多次触发串行排队，绝不取消「正在运行」的旧运行。
 # cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。

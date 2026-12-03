@@ -6,6 +6,9 @@ updates:
     directory: '/'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'go'
@@ -24,6 +27,9 @@ updates:
     directory: '/build/docker'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'docker'
@@ -33,6 +39,9 @@ updates:
     directory: '/'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'github-actions'

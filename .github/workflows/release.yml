@@ -108,11 +108,10 @@ jobs:
       - name: 解析版本号
         id: resolve
         uses: dtapps/release-version-action@v1.0.2
-        env:
-          TZ: UTC
         with:
           mode: parse
           version: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
+          default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly；版本号非空时原样解析，不受该开关影响
           nightly_date: ${{ steps.options.outputs.nightly_date }}
           fetch_tags: true
           nightly_fallback: zero

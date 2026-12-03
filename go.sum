@@ -16,8 +16,8 @@ github.com/BurntSushi/freetype-go v0.0.0-20160129220410-b763ddbfe298/go.mod h1:D
 github.com/BurntSushi/graphics-go v0.0.0-20160129215708-b43f31a4a966/go.mod h1:Mid70uvE93zn9wgF92A/r5ixgnvX8Lh68fxp9KQBaI0=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/aiwaki/makc v0.2.0 h1:Ml7LPFJOekSnrd7AgvJdg/6rThSdwsIguSHZFxzhBxU=
-github.com/aiwaki/makc v0.2.0/go.mod h1:8XXFLWdE4Nhzhi7ZocbjN3hzjl5Je8XPnEKrrLWOeRg=
+github.com/aiwaki/makc v0.4.0 h1:OgkHZNwRKSdE8N0EPM+bx0aWsNpgKqGPhEPRow6iBYk=
+github.com/aiwaki/makc v0.4.0/go.mod h1:8XXFLWdE4Nhzhi7ZocbjN3hzjl5Je8XPnEKrrLWOeRg=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/anthropics/anthropic-sdk-go v1.84.0 h1:mnAhggc5H5A98JYmhQELT+j4J89PYBFKnnSvUTNwNd8=

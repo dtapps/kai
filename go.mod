@@ -5,7 +5,7 @@ go 1.27.4
 ignore ./frontend
 
 require (
-	github.com/aiwaki/makc v0.2.0
+	github.com/aiwaki/makc v0.4.0
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/ebitengine/purego v0.11.3

@@ -97,21 +97,6 @@
         git checkout -- scripts/ci
         make fetch-scripts
 
-    # 生成 Release 选项文件（preRelease 由版本号后缀推导），供下方 git:release 的 optionsFrom 引用
-    - name: 生成 Release 选项文件
-      script: |
-        title="Kai ${INTERIOR_VERSION}"
-        if [ "${PRE_RELEASE}" = "true" ]; then
-          title="Kai ${INTERIOR_VERSION} (预发布)"
-        fi
-        cat > release_options.yml << EOF
-        tag: ${INTERIOR_VERSION}
-        title: "${title}"
-        descriptionFromFile: release_body.md
-        preRelease: ${PRE_RELEASE}
-        overlying: false
-        EOF
-
     - name: 从 GitHub Release 下载构建产物
       script: |
         TAG="${INTERIOR_VERSION:-}"
@@ -206,23 +191,39 @@
         fetch_tags: true
         fetch_history: true
 
-    # 删除已存在的 Release 与 Tag，再重建，避免旧附件堆积。
-    # 这是「镜像」而非「发布」：tag 的唯一性由 GitHub 侧 version-gate job 的校验保证，
-    # 这里做幂等重建只是为了让 CNB 的附件与 GitHub 保持一致，重跑不会产生重复资产。
-    # 删除逻辑统一走 scripts/ci/delete-release.sh（各平台同一份实现，已封装 CNB 的
-    # /-/git/tags 路径、DeleteRelease/DeleteTag 不联动等差异）：--tag 模式删 Release + tag，
-    # Release 没删掉会 exit 1；tag 删除失败只告警。
-    # CNB_TOKEN 需 repo-release:rw 权限，CNB_API_ENDPOINT 由流水线自动注入。
-    - name: 删除已存在的 Release 与 Tag
-      shell: true
-      script: |
-        set -e
-        sh scripts/ci/delete-release.sh --platform cnb --tag "${INTERIOR_VERSION}"
-
-    # https://docs.cnb.cool/zh/build/internal-steps.html#git-release
-    - name: 创建 Release
+    # 正式版：版本号无后缀（v1.2.3）才执行，标记为最新版本
+    # https://docs.cnb.cool/zh/build/internal-steps/git/release
+    - name: 创建 Release（正式版）
+      if: |
+        case "${INTERIOR_VERSION}" in
+          *-*) exit 1 ;;
+          *) exit 0 ;;
+        esac
       type: git:release
-      optionsFrom: release_options.yml
+      options:
+        tag: ${INTERIOR_VERSION}
+        title: "Kai ${INTERIOR_VERSION}"
+        descriptionFromFile: release_body.md
+        preRelease: false
+        latest: true
+        overlying: false
+
+    # 预发布：版本号带后缀（v1.2.3-rc.1 / -beta.1 / -alpha.1 / -nightly.20260101）才执行
+    # https://docs.cnb.cool/zh/build/internal-steps/git/release
+    - name: 创建 Release（预发布）
+      if: |
+        case "${INTERIOR_VERSION}" in
+          *-*) exit 0 ;;
+          *) exit 1 ;;
+        esac
+      type: git:release
+      options:
+        tag: ${INTERIOR_VERSION}
+        title: "Kai ${INTERIOR_VERSION} (预发布)"
+        descriptionFromFile: release_body.md
+        preRelease: true
+        latest: false
+        overlying: false
 
     # https://docs.cnb.cool/zh/plugin/public/cnbcool/attachments.html
     - name: 上传 Release 附件

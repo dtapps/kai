@@ -39,7 +39,12 @@
         nightly_fallback: zero
       exports:
         tag: RESOLVED_TAG
+        version: RESOLVED_VERSION
         prerelease: RESOLVED_PRERELEASE
+        version_type: RESOLVED_VERSION_TYPE
+        channel: RESOLVED_CHANNEL
+        version_base: RESOLVED_VERSION_BASE
+        version_pkg: RESOLVED_VERSION_PKG
 
     - name: 校验版本号与 Tag
       image: docker.cnb.cool/dtapp/plugins/release-version:latest
@@ -56,7 +61,12 @@
         key: kai-release-version-gate
         data:
           tag: ${RESOLVED_TAG}
+          version: ${RESOLVED_VERSION}
           prerelease: ${RESOLVED_PRERELEASE}
+          version_type: ${RESOLVED_VERSION_TYPE}
+          channel: ${RESOLVED_CHANNEL}
+          version_base: ${RESOLVED_VERSION_BASE}
+          version_pkg: ${RESOLVED_VERSION_PKG}
 
 .trigger_release: &trigger_release
   name: 发布
@@ -88,9 +98,17 @@
       options:
         key: kai-release-version-gate
       exports:
+        # INTERIOR_VERSION 历史上就是归一化后的 tag，保持这个名字不改下游引用。
         tag: INTERIOR_VERSION
+        version: INTERIOR_VERSION_NUMBER
         prerelease: PRE_RELEASE
+        version_type: INTERIOR_VERSION_TYPE
+        channel: INTERIOR_CHANNEL
+        version_base: INTERIOR_VERSION_BASE
+        version_pkg: INTERIOR_VERSION_PKG
 
+    # CNB release 只搬运 GitHub 产物，不在本地打包；version_base / version_pkg 在这里
+    # 用于发布元数据留痕（GitHub 侧才真正把它们交给 NSIS / plist / nfpm）。
     - name: 同步脚本
       script: |
         # 卷会整体挂载 scripts/ci，先把本次提交里跟踪的脚本还原（未跟踪的模板脚本由缓存/下载提供）
@@ -194,15 +212,13 @@
     # 正式版：版本号无后缀（v1.2.3）才执行，标记为最新版本
     # https://docs.cnb.cool/zh/build/internal-steps/git/release
     - name: 创建 Release（正式版）
+      # 直接用插件的 prerelease，不再从 tag 里猜 '-' 后缀（v1.2.3-hotfix 属于 stable）。
       if: |
-        case "${INTERIOR_VERSION}" in
-          *-*) exit 1 ;;
-          *) exit 0 ;;
-        esac
+        test "${PRE_RELEASE}" = "false"
       type: git:release
       options:
         tag: ${INTERIOR_VERSION}
-        title: "Kai ${INTERIOR_VERSION}"
+        title: 'Kai ${INTERIOR_VERSION}'
         descriptionFromFile: release_body.md
         preRelease: false
         latest: true
@@ -212,14 +228,11 @@
     # https://docs.cnb.cool/zh/build/internal-steps/git/release
     - name: 创建 Release（预发布）
       if: |
-        case "${INTERIOR_VERSION}" in
-          *-*) exit 0 ;;
-          *) exit 1 ;;
-        esac
+        test "${PRE_RELEASE}" = "true"
       type: git:release
       options:
         tag: ${INTERIOR_VERSION}
-        title: "Kai ${INTERIOR_VERSION} (预发布)"
+        title: 'Kai ${INTERIOR_VERSION} (${INTERIOR_VERSION_TYPE})'
         descriptionFromFile: release_body.md
         preRelease: true
         latest: false
@@ -252,8 +265,12 @@
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       allowFailure: true
       # NPC 总开关（envs/npc.yml 的 NPC_ENABLED）：关闭时整条公告链都不跑，
-      # 避免留下没有 NPC 回帖的孤儿公告。nightly 由下方 skip_versions 跳过。
+      # 避免留下没有 NPC 回帖的孤儿公告。nightly 由 channel 判断 + skip_versions 双重跳过。
+      # 渠道判断：nightly 不刷公告列表，插件的 skip_versions 作为兜底再拦一道。
       if: |
+        case "${INTERIOR_CHANNEL}" in
+          nightly) exit 1 ;;
+        esac
         case "$(printf '%s' "${NPC_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')" in
           1 | true | yes | on) exit 0 ;;
           *) exit 1 ;;
@@ -272,7 +289,11 @@
       image: docker.cnb.cool/dtapp/plugins/release-announce:latest
       allowFailure: true
       # 同上：NPC 关闭时不发公告（评论无人响应，公告就成了孤儿帖）
+      # 渠道判断：nightly 不刷公告列表，插件的 skip_versions 作为兜底再拦一道。
       if: |
+        case "${INTERIOR_CHANNEL}" in
+          nightly) exit 1 ;;
+        esac
         case "$(printf '%s' "${NPC_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')" in
           1 | true | yes | on) exit 0 ;;
           *) exit 1 ;;
@@ -291,7 +312,9 @@
 
     - name: 输出公告结果
       script: |
-        if [ "${ANNOUNCEMENT_COMMENT_STATUS:-}" = "skipped" ] && [ -z "${ANNOUNCEMENT_ISSUE_NUMBER:-}" ]; then
+        if [ "${INTERIOR_CHANNEL}" = "nightly" ]; then
+          echo "渠道 nightly，跳过发版公告"
+        elif [ "${ANNOUNCEMENT_COMMENT_STATUS:-}" = "skipped" ] && [ -z "${ANNOUNCEMENT_ISSUE_NUMBER:-}" ]; then
           echo "版本命中 skip_versions，跳过发版公告"
         else
           echo "公告 Issue: #${ANNOUNCEMENT_ISSUE_NUMBER:-}（${ANNOUNCEMENT_ISSUE_ACTION:-}），评论：${ANNOUNCEMENT_COMMENT_STATUS:-}"

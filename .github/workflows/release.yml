@@ -66,7 +66,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      build_time: ${{ steps.options.outputs.build_time }}
       version: ${{ steps.resolve.outputs.version }}
       version_base: ${{ steps.resolve.outputs.version_base }}
       version_pkg: ${{ steps.resolve.outputs.version_pkg }}
@@ -80,32 +79,6 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
 
-      - name: 缓存脚本
-        uses: actions/cache@v6
-        with:
-          path: scripts/ci
-          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
-
-      - name: 同步脚本
-        shell: bash
-        run: make fetch-scripts
-
-      - name: 处理版本号与选项
-        id: options
-        shell: bash
-        env:
-          TZ: UTC
-        run: |
-          set -euo pipefail
-          BUILD_TIME="$(bash scripts/get-build-time.sh)"
-          NIGHTLY_DATE="${BUILD_TIME:0:10}"
-          NIGHTLY_DATE="${NIGHTLY_DATE//-/}"
-          [ -n "${NIGHTLY_DATE}" ] || NIGHTLY_DATE="$(date -u '+%Y%m%d')"
-          {
-            echo "build_time=${BUILD_TIME}"
-            echo "nightly_date=${NIGHTLY_DATE}"
-          } >> "$GITHUB_OUTPUT"
-
       - name: 解析版本号
         id: resolve
         uses: dtapps/release-version-action@v1.0.8
@@ -113,7 +86,6 @@ jobs:
           mode: parse
           version: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
           default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly；版本号非空时原样解析，不受该开关影响
-          nightly_date: ${{ steps.options.outputs.nightly_date }}
           fetch_tags: true
           nightly_fallback: zero
 
@@ -126,12 +98,12 @@ jobs:
           fetch_tags: true
           allow_existing_nightly: true
 
-  # 生成构建参数（GIT_COMMIT / commit_sha / 发布标题）；版本解析结果直接复用 version-gate。
+  # 生成构建与发布参数（build_time / GIT_COMMIT / commit_sha / 发布标题）；版本解析结果直接复用 version-gate。
   prepare:
     needs: version-gate
     runs-on: ubuntu-26.04
     outputs:
-      build_time: ${{ needs['version-gate'].outputs.build_time }}
+      build_time: ${{ steps.gen.outputs.build_time }}
       git_commit: ${{ steps.gen.outputs.git_commit }}
       commit_sha: ${{ steps.gen.outputs.commit_sha }}
       version: ${{ needs['version-gate'].outputs.version }}
@@ -156,7 +128,7 @@ jobs:
           VERSION_PKG: ${{ needs['version-gate'].outputs.version_pkg }}
           TAG: ${{ needs['version-gate'].outputs.tag }}
           PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
-          BUILD_TIME: ${{ needs['version-gate'].outputs.build_time }}
+          TZ: UTC
         run: |
           set -euo pipefail
 
@@ -166,7 +138,7 @@ jobs:
           fi
 
           {
-            echo "build_time=${BUILD_TIME}"
+            echo "build_time=$(bash scripts/get-build-time.sh)"
             echo "git_commit=$(git rev-parse --short HEAD)"
             echo "commit_sha=$(git rev-parse HEAD)"
             echo "version=${VERSION}"
@@ -237,8 +209,8 @@ jobs:
         shell: bash
         run: make fetch-scripts
 
-      # 构建参数（BUILD_TIME / GIT_COMMIT）已由 prepare job 统一生成，这里直接引用，
-      # 保证所有平台注入的 build_time 与 SHA256SUMS 写入的 build_time 完全一致。
+      # prepare 的 build_time / git_commit 仅作发布元数据（Release 正文、SHA256SUMS 注释）；
+      # 二进制内注入的 BUILD_TIME / GIT_COMMIT 由 Taskfile.yml 的动态变量在各腿自行计算。
       - name: 打印构建参数
         shell: bash
         run: |
@@ -414,7 +386,8 @@ jobs:
         run: |
           wails3 task common:update:build-assets
 
-      # 提前拼好所有「跨平台一致」的构建参数，写入 $GITHUB_ENV 供下方构建/打包/签名步骤复用单一字符串，
+      # 提前拼好跨平台一致的构建参数，写入 $GITHUB_ENV 供下方构建/打包/签名步骤复用单一字符串。
+      # BUILD_TIME / GIT_COMMIT 不在这里传：Taskfile.yml 的动态变量会自行计算（每条腿各自取值）。
       - name: 准备构建参数
         shell: bash
         env:
@@ -425,7 +398,7 @@ jobs:
           if [ -n "$EXTRA_TAGS" ]; then
             EXTRA_ARGS="EXTRA_TAGS=$EXTRA_TAGS"
           fi
-          BUILD_ARGS="PRODUCTION=true BUILD_TIME=${{ needs.prepare.outputs.build_time }} VERSION=${{ needs.prepare.outputs.version }} VERSION_PKG=${{ needs.prepare.outputs.version_pkg }} GIT_COMMIT=${{ needs.prepare.outputs.git_commit }} GITHUB_TOKEN=$UPDATER_TOKEN CNB_TOKEN=$CNB_TOKEN POSTHOG_TOKEN=$POSTHOG_TOKEN POSTHOG_PROJECT_ID=$POSTHOG_PROJECT_ID $CGO_FLAG $EXTRA_ARGS"
+          BUILD_ARGS="PRODUCTION=true VERSION=${{ needs.prepare.outputs.version }} VERSION_PKG=${{ needs.prepare.outputs.version_pkg }} GITHUB_TOKEN=$UPDATER_TOKEN CNB_TOKEN=$CNB_TOKEN POSTHOG_TOKEN=$POSTHOG_TOKEN POSTHOG_PROJECT_ID=$POSTHOG_PROJECT_ID $CGO_FLAG $EXTRA_ARGS"
           echo "BUILD_ARGS=$BUILD_ARGS" >> "$GITHUB_ENV"
           echo "BUILD_ARGS=$BUILD_ARGS"
 
@@ -678,7 +651,7 @@ jobs:
       - name: 打包（linux / ${{ matrix.goarch }}）
         shell: bash
         run: |
-          BUILD_ARGS="PRODUCTION=true BUILD_TIME=${{ needs.prepare.outputs.build_time }} VERSION=${{ needs.prepare.outputs.version }} VERSION_PKG=${{ needs.prepare.outputs.version_pkg }} GIT_COMMIT=${{ needs.prepare.outputs.git_commit }} GITHUB_TOKEN=$UPDATER_TOKEN CNB_TOKEN=$CNB_TOKEN POSTHOG_TOKEN=$POSTHOG_TOKEN POSTHOG_PROJECT_ID=$POSTHOG_PROJECT_ID CGO_ENABLED=1 EXTRA_TAGS=sqlite_mattn"
+          BUILD_ARGS="PRODUCTION=true VERSION=${{ needs.prepare.outputs.version }} VERSION_PKG=${{ needs.prepare.outputs.version_pkg }} GITHUB_TOKEN=$UPDATER_TOKEN CNB_TOKEN=$CNB_TOKEN POSTHOG_TOKEN=$POSTHOG_TOKEN POSTHOG_PROJECT_ID=$POSTHOG_PROJECT_ID CGO_ENABLED=1 EXTRA_TAGS=sqlite_mattn"
           wails3 task linux:package ARCH=${{ matrix.goarch }} $BUILD_ARGS
 
       - name: 重命名产物

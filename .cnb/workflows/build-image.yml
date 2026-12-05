@@ -19,14 +19,6 @@
         tag: RESOLVED_TAG
         prerelease: RESOLVED_PRERELEASE
 
-    - name: 校验版本号与 Tag
-      image: docker.cnb.cool/dtapp/plugins/release-version:latest
-      settings:
-        mode: validate
-        version: ${RESOLVED_TAG}
-        fetch_tags: true
-        allow_existing_nightly: true
-
     - name: 门禁通过，通知 Docker 流水线
       type: cnb:resolve
       options:
@@ -58,6 +50,7 @@
         key: kai-docker-version-gate
       exports:
         version: DOCKER_VERSION
+        tag: DOCKER_TAG # 带 v 的版本号，用于镜像 tag；无 v 的 DOCKER_VERSION 用于 OCI label
 
     - name: 安装前端依赖
       script: make deps-node
@@ -79,7 +72,7 @@
         IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
         VERSION="${DOCKER_VERSION}"
         BUILD_TIME="$(bash scripts/get-build-time.sh)"
-        IMAGE_TAG="${IMAGE}:${VERSION}-linux-${DOCKER_ARCH}"
+        IMAGE_TAG="${IMAGE}:${DOCKER_TAG}-linux-${DOCKER_ARCH}"
 
         docker build \
           --build-arg "GO_IMAGE=docker.cnb.cool/dtapp/golang/wails3:latest" \
@@ -120,6 +113,7 @@
         key: kai-docker-version-gate
       exports:
         version: DOCKER_VERSION
+        tag: DOCKER_TAG # 带 v 的版本号，用于镜像 tag；无 v 的 DOCKER_VERSION 用于 OCI label
 
     - name: 安装前端依赖
       script: make deps-node
@@ -141,7 +135,7 @@
         IMAGE="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
         VERSION="${DOCKER_VERSION}"
         BUILD_TIME="$(bash scripts/get-build-time.sh)"
-        IMAGE_TAG="${IMAGE}:${VERSION}-linux-${DOCKER_ARCH}"
+        IMAGE_TAG="${IMAGE}:${DOCKER_TAG}-linux-${DOCKER_ARCH}"
 
         docker build \
           --build-arg "GO_IMAGE=docker.cnb.cool/dtapp/golang/wails3:latest" \
@@ -171,6 +165,7 @@
         key: kai-docker-version-gate
       exports:
         version: DOCKER_VERSION
+        tag: DOCKER_TAG
         prerelease: DOCKER_PRERELEASE
 
     - name: 等待 amd64 镜像
@@ -186,8 +181,8 @@
     - name: 合并版本多架构镜像
       image: cnbcool/manifest
       settings:
-        target: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_VERSION}
-        template: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_VERSION}-OS-ARCH
+        target: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_TAG}
+        template: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_TAG}-OS-ARCH
         platforms:
           - linux/amd64
           - linux/arm64
@@ -198,7 +193,7 @@
       image: cnbcool/manifest
       settings:
         target: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:latest
-        template: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_VERSION}-OS-ARCH
+        template: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${DOCKER_TAG}-OS-ARCH
         platforms:
           - linux/amd64
           - linux/arm64

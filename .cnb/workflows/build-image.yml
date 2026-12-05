@@ -18,6 +18,10 @@
         version: RESOLVED_VERSION
         tag: RESOLVED_TAG
         prerelease: RESOLVED_PRERELEASE
+        version_type: RESOLVED_VERSION_TYPE
+        channel: RESOLVED_CHANNEL
+        version_base: RESOLVED_VERSION_BASE
+        version_pkg: RESOLVED_VERSION_PKG
 
     - name: 门禁通过，通知 Docker 流水线
       type: cnb:resolve
@@ -27,6 +31,10 @@
           version: ${RESOLVED_VERSION}
           tag: ${RESOLVED_TAG}
           prerelease: ${RESOLVED_PRERELEASE}
+          version_type: ${RESOLVED_VERSION_TYPE}
+          channel: ${RESOLVED_CHANNEL}
+          version_base: ${RESOLVED_VERSION_BASE}
+          version_pkg: ${RESOLVED_VERSION_PKG}
 
 .trigger_docker_amd64: &trigger_docker_amd64
   name: 构建 amd64 Docker 镜像
@@ -51,6 +59,15 @@
       exports:
         version: DOCKER_VERSION
         tag: DOCKER_TAG # 带 v 的版本号，用于镜像 tag；无 v 的 DOCKER_VERSION 用于 OCI label
+        prerelease: DOCKER_PRERELEASE
+        version_type: DOCKER_VERSION_TYPE
+        channel: DOCKER_CHANNEL
+        version_base: DOCKER_VERSION_BASE
+        version_pkg: DOCKER_VERSION_PKG
+
+    - name: 输出版本元数据
+      script: |
+        echo "镜像版本元数据: tag=${DOCKER_TAG} version=${DOCKER_VERSION} prerelease=${DOCKER_PRERELEASE} version_type=${DOCKER_VERSION_TYPE} channel=${DOCKER_CHANNEL} version_base=${DOCKER_VERSION_BASE} version_pkg=${DOCKER_VERSION_PKG}"
 
     - name: 安装前端依赖
       script: make deps-node
@@ -81,6 +98,11 @@
           --label "org.opencontainers.image.created=${BUILD_TIME}" \
           --label "org.opencontainers.image.revision=${CNB_COMMIT}" \
           --label "org.opencontainers.image.source=https://cnb.cool/${CNB_REPO_SLUG}" \
+          --label "org.opencontainers.image.description=${DOCKER_VERSION_TYPE} (${DOCKER_CHANNEL})" \
+          --label "kai.channel=${DOCKER_CHANNEL}" \
+          --label "kai.prerelease=${DOCKER_PRERELEASE}" \
+          --label "kai.version.base=${DOCKER_VERSION_BASE}" \
+          --label "kai.version.pkg=${DOCKER_VERSION_PKG}" \
           -t "${IMAGE_TAG}" \
           -f build/docker/Dockerfile.server .
 
@@ -114,6 +136,15 @@
       exports:
         version: DOCKER_VERSION
         tag: DOCKER_TAG # 带 v 的版本号，用于镜像 tag；无 v 的 DOCKER_VERSION 用于 OCI label
+        prerelease: DOCKER_PRERELEASE
+        version_type: DOCKER_VERSION_TYPE
+        channel: DOCKER_CHANNEL
+        version_base: DOCKER_VERSION_BASE
+        version_pkg: DOCKER_VERSION_PKG
+
+    - name: 输出版本元数据
+      script: |
+        echo "镜像版本元数据: tag=${DOCKER_TAG} version=${DOCKER_VERSION} prerelease=${DOCKER_PRERELEASE} version_type=${DOCKER_VERSION_TYPE} channel=${DOCKER_CHANNEL} version_base=${DOCKER_VERSION_BASE} version_pkg=${DOCKER_VERSION_PKG}"
 
     - name: 安装前端依赖
       script: make deps-node
@@ -144,6 +175,11 @@
           --label "org.opencontainers.image.created=${BUILD_TIME}" \
           --label "org.opencontainers.image.revision=${CNB_COMMIT}" \
           --label "org.opencontainers.image.source=https://cnb.cool/${CNB_REPO_SLUG}" \
+          --label "org.opencontainers.image.description=${DOCKER_VERSION_TYPE} (${DOCKER_CHANNEL})" \
+          --label "kai.channel=${DOCKER_CHANNEL}" \
+          --label "kai.prerelease=${DOCKER_PRERELEASE}" \
+          --label "kai.version.base=${DOCKER_VERSION_BASE}" \
+          --label "kai.version.pkg=${DOCKER_VERSION_PKG}" \
           -t "${IMAGE_TAG}" \
           -f build/docker/Dockerfile.server .
 
@@ -167,6 +203,10 @@
         version: DOCKER_VERSION
         tag: DOCKER_TAG
         prerelease: DOCKER_PRERELEASE
+        version_type: DOCKER_VERSION_TYPE
+        channel: DOCKER_CHANNEL
+        version_base: DOCKER_VERSION_BASE
+        version_pkg: DOCKER_VERSION_PKG
 
     - name: 等待 amd64 镜像
       type: cnb:await
@@ -188,8 +228,9 @@
           - linux/arm64
 
     - name: 合并 latest 多架构镜像
+      # 渠道判断：只有 stable 才更新 latest；与 prerelease == 'false' 等价。
       if: |
-        test "${DOCKER_PRERELEASE}" = "false"
+        test "${DOCKER_CHANNEL}" = "stable"
       image: cnbcool/manifest
       settings:
         target: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:latest

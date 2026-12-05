@@ -31,6 +31,10 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
+      version_type: ${{ steps.resolve.outputs.version_type }}
+      channel: ${{ steps.resolve.outputs.channel }}
+      version_base: ${{ steps.resolve.outputs.version_base }}
+      version_pkg: ${{ steps.resolve.outputs.version_pkg }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -57,6 +61,10 @@ jobs:
       version: ${{ needs['version-gate'].outputs.version }}
       tag: ${{ needs['version-gate'].outputs.tag }}
       prerelease: ${{ needs['version-gate'].outputs.prerelease }}
+      version_type: ${{ needs['version-gate'].outputs.version_type }}
+      channel: ${{ needs['version-gate'].outputs.channel }}
+      version_base: ${{ needs['version-gate'].outputs.version_base }}
+      version_pkg: ${{ needs['version-gate'].outputs.version_pkg }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -70,15 +78,23 @@ jobs:
           VERSION: ${{ needs['version-gate'].outputs.version }}
           TAG: ${{ needs['version-gate'].outputs.tag }}
           PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
-          TZ: UTC
+          VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+          CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+          VERSION_BASE: ${{ needs['version-gate'].outputs.version_base }}
+          VERSION_PKG: ${{ needs['version-gate'].outputs.version_pkg }}
         run: |
           set -euo pipefail
+          echo "版本元数据: tag=${TAG} version=${VERSION} prerelease=${PRERELEASE} version_type=${VERSION_TYPE} channel=${CHANNEL} version_base=${VERSION_BASE} version_pkg=${VERSION_PKG}"
           {
             echo "build_time=$(bash scripts/get-build-time.sh)"
             echo "commit_sha=$(git rev-parse HEAD)"
             echo "version=${VERSION}"
             echo "tag=${TAG}"
             echo "prerelease=${PRERELEASE}"
+            echo "version_type=${VERSION_TYPE}"
+            echo "channel=${CHANNEL}"
+            echo "version_base=${VERSION_BASE}"
+            echo "version_pkg=${VERSION_PKG}"
           } >> "$GITHUB_OUTPUT"
 
   docker:
@@ -137,9 +153,16 @@ jobs:
         env:
           # 镜像 tag 用带 v 的版本号（与 Git Tag 视觉一致）；OCI label 仍用无 v 的 version
           TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          VERSION_TYPE: ${{ needs.prepare.outputs.version_type }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          VERSION_BASE: ${{ needs.prepare.outputs.version_base }}
+          VERSION_PKG: ${{ needs.prepare.outputs.version_pkg }}
         run: |
           set -euo pipefail
           IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
+          echo "镜像版本元数据: tag=${TAG} version=${VERSION} prerelease=${PRERELEASE} version_type=${VERSION_TYPE} channel=${CHANNEL} version_base=${VERSION_BASE} version_pkg=${VERSION_PKG}"
           echo "tag=${IMAGE}:${TAG}-linux-${ARCH}" >> "$GITHUB_OUTPUT"
 
       - name: 登录 GHCR
@@ -170,6 +193,11 @@ jobs:
             org.opencontainers.image.created=${{ needs.prepare.outputs.build_time }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.commit_sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=${{ needs.prepare.outputs.version_type }} (${{ needs.prepare.outputs.channel }})
+            kai.channel=${{ needs.prepare.outputs.channel }}
+            kai.prerelease=${{ needs.prepare.outputs.prerelease }}
+            kai.version.base=${{ needs.prepare.outputs.version_base }}
+            kai.version.pkg=${{ needs.prepare.outputs.version_pkg }}
           cache-from: type=gha,scope=docker-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
 
@@ -203,7 +231,9 @@ jobs:
           docker buildx imagetools inspect "${IMAGE}:${TAG}"
 
       - name: 合并 latest 多架构镜像
-        if: needs.prepare.outputs.prerelease == 'false'
+        # 渠道判断：只有 stable 才更新 latest，rc / beta / alpha / nightly 都不覆盖。
+        # 与原先 prerelease == 'false' 等价（插件里 prerelease 仅由这四个后缀决定）。
+        if: needs.prepare.outputs.channel == 'stable'
         shell: bash
         run: |
           set -euo pipefail

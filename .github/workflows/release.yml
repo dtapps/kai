@@ -83,7 +83,7 @@ jobs:
 
       - name: 解析版本号
         id: resolve
-        uses: dtapps/release-version-action@v1.0.10
+        uses: dtapps/release-version-action@v1.1.0
         with:
           mode: parse
           version: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
@@ -93,7 +93,7 @@ jobs:
 
       - name: 校验版本号与 tag
         id: validate
-        uses: dtapps/release-version-action@v1.0.10
+        uses: dtapps/release-version-action@v1.1.0
         with:
           mode: validate
           version: ${{ steps.resolve.outputs.tag }}

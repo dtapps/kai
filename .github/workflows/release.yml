@@ -848,7 +848,7 @@ jobs:
         id: announce
         # 同上：nightly 由 channel 判断直接跳过，不依赖插件的字符串匹配。
         if: needs.prepare.outputs.channel != 'nightly'
-        uses: dtapps/release-announce-action@v1.0.2
+        uses: dtapps/release-announce-action@v1.1.0
         with:
           mode: discussions # 发布目标：`issue` / `discussions`
           token: ${{ env.ANNOUNCEMENT_TOKEN }} # discussions 模式需要 discussions: write

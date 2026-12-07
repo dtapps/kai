@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   renovate:
+    # 只允许 master 分支执行：workflow_dispatch 在任意分支都能手动触发，这里统一拦截
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     env:
       LOG_LEVEL: info

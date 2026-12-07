@@ -515,7 +515,7 @@ junit-node: ## 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝�
 .PHONY: fetch-scripts
 fetch-scripts: ## 同步 CI 模板脚本（缺失下载，sha256 不同则更新）
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh
+	sh scripts/ci/fetch-scripts.sh --with release
 
 .PHONY: update-fetch-scripts
 update-fetch-scripts: ## 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）

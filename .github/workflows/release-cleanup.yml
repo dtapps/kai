@@ -9,6 +9,8 @@ permissions:
   contents: write
 jobs:
   cleanup:
+    # 只允许 master 分支执行：workflow_dispatch 在任意分支都能手动触发，这里统一拦截
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-26.04
     steps:
       - name: 清理旧 nightly（只保留最近 3 个）

@@ -83,6 +83,6 @@
     - name: 运行前端单元测试
       script: make check-node-vitest
 
-'**':
+master:
   push:
     - *trigger_push

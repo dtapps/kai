@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   version-gate:
+    # 只允许 master 分支执行：workflow_dispatch 在任意分支都能手动触发，这里统一拦截
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -54,6 +56,7 @@ jobs:
 
   prepare:
     needs: version-gate
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-26.04
     outputs:
       build_time: ${{ steps.gen.outputs.build_time }}
@@ -98,6 +101,7 @@ jobs:
 
   docker:
     needs: [version-gate, prepare]
+    if: github.ref == 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix:
@@ -195,6 +199,7 @@ jobs:
 
   manifest:
     needs: [version-gate, prepare, docker]
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-26.04
     env:
       REGISTRY: ghcr.io

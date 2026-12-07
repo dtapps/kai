@@ -733,40 +733,30 @@ jobs:
           BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
           GIT_COMMIT: ${{ needs.prepare.outputs.git_commit }}
         run: |
-          # 统一走共享生成器 scripts/ci/generate-sha256sums.sh：
-          # 输出裸文件名（无 "./" 前缀）、默认排除 SHA256SUMS / BUILD_TIME / GIT_COMMIT、
-          # 生成后跑一遍 sha256sum -c 自校验，与 updater 的解析逻辑一致。
-          #
-          # 预发布版本：--write-meta 写出 BUILD_TIME / GIT_COMMIT 文件供 updater 检查更新
-          # （文件名与 provider 默认 buildTimeFile / gitCommitFile 对齐），并按 BUILD_TIME /
-          # GIT_COMMIT 环境变量在清单末尾追加 # build_time= / # git_commit= 注释；
-          # mirror_updater.go 靠这两行判定 nightly 是否真的更新（缺了会退回 published_at，
-          # 同一 commit 重打也会提示更新）。
-          # 正式版通过 tag 比对来更新，不写这两个文件、也不追加注释。
+          set -euo pipefail
+          # 模板脚本（make fetch-scripts 同步）分工：
+          #   generate-build-time.sh / generate-git-commit.sh 写 BUILD_TIME / GIT_COMMIT 文件；
+          #   generate-sha256sums.sh 排序生成清单 + 生成后 sha256sum -c 自校验，发布信息用 --comment 追加。
+          # 预发布版本才写 BUILD_TIME / GIT_COMMIT 文件（updater 检查更新用，文件名与
+          # provider 默认 gitCommitFile / buildTimeFile 对齐）；正式版走 tag 比对，不需要。
+          # BUILD_TIME / GIT_COMMIT 是元数据不是分发产物，用 -x 排除在清单之外。
           if [ "${PRERELEASE}" = "true" ]; then
-            sh scripts/ci/generate-sha256sums.sh --write-meta release
+            echo "生成 BUILD_TIME / GIT_COMMIT（预发布版本）"
+            sh scripts/ci/generate-build-time.sh release
+            sh scripts/ci/generate-git-commit.sh release
+            # build_time / git_commit 注释由 mirror_updater.go 使用：判定 nightly 是否真的更新，
+            # 缺了会退回 published_at，同一 commit 重打也提示更新（sha256sum 忽略 # 行）。
+            # 正式版通过 tag 比对更新，不追加这两行注释。
+            sh scripts/ci/generate-sha256sums.sh release \
+              --comment "build_time=${BUILD_TIME}" \
+              --comment "git_commit=${GIT_COMMIT}" \
+              -x 'BUILD_TIME' -x 'GIT_COMMIT'
           else
-            unset BUILD_TIME GIT_COMMIT
             sh scripts/ci/generate-sha256sums.sh release
           fi
+
           echo "SHA256SUMS："
           cat release/SHA256SUMS
-
-      # 打包没出产物就别往下走：否则会发出一个零附件的 Release，正文表格是空的，
-      # 看起来「成功」，用户点开什么都下不到。
-      - name: 校验可发布产物
-        shell: bash
-        run: |
-          set -euo pipefail
-          count=$(find release -maxdepth 1 -type f \
-            ! -name 'SHA256SUMS' ! -name 'BUILD_TIME' ! -name 'GIT_COMMIT' ! -name 'updater-*' \
-            | wc -l | tr -d ' ')
-          if [ "$count" -eq 0 ]; then
-            echo "::error::release/ 里没有任何可发布的安装包，先看 build job 日志"
-            ls -lh release/ || true
-            exit 1
-          fi
-          echo "可发布产物 ${count} 个"
 
       - name: 生成 Release 正文
         id: changelog

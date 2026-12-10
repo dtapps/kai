@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=https://v3.wails.io/schemas/wails.v3.json
+version: 3
+project:
+  name: Kai
+  product_name: Kai
+  identifier: net.dtapp.kai
+  version: 0.1.0
+  binary_name: kai
+  company: DTApp
+  description: 常驻系统托盘的翻译工具，支持输入翻译、截图翻译与复制键取词翻译，并内置 OCR。
+  copyright: © 2026, LiGuangChun
+  comments: A translation tool that lives in the system tray, with input translation, screenshot translation (macOS), and     copy-key selection translation, plus built-in OCR.
+  kind: gui
+  icon: assets/appicon.png
+frontend:
+  directory: frontend
+  install: [pnpm, install]
+  build: [pnpm, run, build]
+  dev: [npm, run, dev]
+  output: frontend/dist
+  bindings:
+    typescript: true
+    interfaces: true
+  disabled: false
+build:
+  output: bin
+  tags: [purego]
+  environment:
+    CGO_ENABLED: "0"
+darwin:
+  icon: assets/appicon.png
+linux:
+  icon: assets/appicon.png
+windows:
+  icon: assets/appicon.ico
+targets:
+  darwin/arm64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+  windows/amd64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+  windows/arm64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+  darwin/amd64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+  linux/amd64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+  linux/arm64:
+    environment:
+      CGO_ENABLED: "0"
+    tags: [purego]
+profiles:
+  setup:
+    targets:
+      darwin/arm64:
+        formats: [dmg]
+        sign: false
+      windows/amd64:
+        formats: [nsis]
+        sign: false
+      windows/arm64:
+        formats: [nsis]
+        sign: false
+      darwin/amd64:
+        formats: [dmg]
+        sign: false
+      linux/amd64:
+        formats: [deb, rpm, archlinux]
+        sign: false
+      linux/arm64:
+        formats: [archlinux, rpm, deb]
+        sign: false

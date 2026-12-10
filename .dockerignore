@@ -20,9 +20,10 @@ frontend/test-results.json
 .vscode
 .trae
 .screenshots
-docs
 **/.DS_Store
 **/*.log
+
+/docs/
 
 # Ai
 AGENTS.md
@@ -35,3 +36,6 @@ AGENTS.md
 /scripts/ci/generate-sha256sums.sh
 /scripts/ci/generate-build-time.sh
 /scripts/ci/generate-git-commit.sh
+
+# Wails3
+.wails

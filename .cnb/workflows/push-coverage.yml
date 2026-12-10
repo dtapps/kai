@@ -95,7 +95,7 @@
     - name: 输出覆盖率
       script: 'echo "node coverage: lines=$NODE_COVERAGE_LINES diff=$NODE_COVERAGE_DIFF_PCT"'
 
-'**':
+main:
   push:
     - *trigger_push_coverage_go
     - *trigger_push_coverage_node

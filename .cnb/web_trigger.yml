@@ -1,11 +1,8 @@
 branch:
-  - reg: ^master
+  - reg: ^main
     buttons:
       - name: 发布 Release
-        # 没有「是否预发布」开关：判定只看版本号后缀（与 GitHub 同口径），
-        # 布尔开关会和版本号打架（勾了正式版后缀、或 rc 版本忘了勾）。
-        # 完整版本号规则见 .cnb.yml 顶部（1.2.3 / 1.2.3-rc.1 / 1.2.3-nightly.20260101 / nightly）。
-        description: 从 GitHub 下载 release 构建产物并发布到 CNB，当前版本：${version}（预发布看版本号后缀，如 1.0.0-rc.1 / 1.0.0-nightly.20260101）
+        description: Wake 本地交叉打包桌面端（macOS / Windows / Linux × arm64 / amd64）并发布 Release，当前版本：${version}（是否预发布只看版本号后缀）
         event: web_trigger_release
         permissions:
           roles:
@@ -21,22 +18,6 @@ branch:
             type: input
             default: nightly
 
-      - name: 构建 Docker 镜像
-        description: 构建并推送服务端镜像到 CNB Docker 制品库，当前版本：${version}（正式版同时更新 latest）
-        event: web_trigger_docker
-        permissions:
-          roles:
-            - owner
-            - master
-            - developer
-        inputs:
-          version:
-            name: 镜像版本
-            description: 请输入版本号，如 v1.2.3；预发布版本请带 rc/beta/alpha/nightly 后缀，填 nightly 自动推导当天夜间构建版本
-            required: true
-            type: input
-            default: nightly
-
       - name: 生成 Code Wiki
         description: 重新分析仓库并生成 Code Wiki 文档
         event: web_trigger_codewiki # 触发的 CI 事件名
@@ -45,4 +26,3 @@ branch:
             - owner
             - master
             - developer
-

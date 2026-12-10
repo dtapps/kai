@@ -28,14 +28,14 @@
     - name: 安装全部前端依赖
       script: make deps-node
 
-    - name: 生成 Wails TypeScript 绑定
-      script: make bindings
+    # - name: 生成 Wails TypeScript 绑定
+    #   script: make bindings
 
-    - name: 生成图标资源
-      script: make icons
+    # - name: 生成图标资源
+    #   script: make icons
 
-    - name: 同步版本号/应用名到构建资源
-      script: make build-assets
+    # - name: 同步版本号/应用名到构建资源
+    #   script: make build-assets
 
     - name: 生成 sqlc 代码
       script: make sqlc
@@ -83,6 +83,6 @@
     - name: 运行前端单元测试
       script: make check-node-vitest
 
-'**':
+main:
   push:
     - *trigger_push

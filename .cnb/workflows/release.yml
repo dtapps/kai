@@ -1,4 +1,4 @@
-# 发布 Release（从 GitHub 下载 release 构建产物并发布到 CNB）
+# 发布 Release（CNB 本地 Wake 打包并发布）
 #
 # 版本号规则（实现见 docker.cnb.cool/dtapp/plugins/release-version:latest，GitHub 同插件口径）：
 #   1.2.3                    -> 正式版，Release 不勾选 prerelease
@@ -10,15 +10,16 @@
 #   nightly                  -> 手动或 API 触发时可填 nightly，自动推导成
 #                               <最近正式版 + 1 个补丁>-nightly.<UTC 构建日期>，
 #                               例如最近正式版 v0.2.7 → tag v0.2.8-nightly.20261114。
-#                               每天一个 tag，GitHub 上只保留最近 3 个 nightly Release。
-#                               （CNB 镜像同口径，同样只保留最近 3 个。）
+#                               每天一个 tag，只保留最近 3 个 nightly Release。
 #
-# 本流水线是 GitHub Release 的镜像：产物和正文都来自 GitHub，这里只做搬运。
+# 构建方式与 GitHub 侧（.github/workflows/release.yml）同口径：在统一镜像
+# docker.cnb.cool/dtapp/golang/wails3:latest（自带 go / pnpm / node / wails3 / task / nsis）里
+# 用 Wake（WAILS_EXP_USE_WAKE=1 WAILS_PUREGO=1 wails3 build setup）交叉打包全部 6 个桌面目标
+# （darwin / windows / linux × arm64 / amd64，purego 纯 Go 无 CGO，SQLite 默认 modernc）。
+# 签名暂未接入（wails.yaml profiles.setup 各 target sign: false），后续再补。
 # 版本号由上游传入（api_trigger_release 的 env 字段 / web_trigger 的表单），
-# 先由「版本门禁」pipeline 用 release-version 插件解析并校验 Tag，通过后再通知本流水线发布。
-# 是否预发布由版本号后缀决定（v1.2.3-rc.1 / -beta.1 / -alpha.1 / -nightly.20260101 为预发布），不接受手工勾选；
-# 正文格式见 scripts/ci/render-release-body.sh，与 GitHub 侧共用一份实现。
-# KAI_GITHUB_TOKEN 去 envs 里配置环境变量
+# 先由「版本门禁」pipeline 用 release-version 插件解析并校验 Tag，通过后再打包发布。
+# 是否预发布由版本号后缀决定（v1.2.3-rc.1 / -beta.1 / -alpha.1 / -nightly.20260101 为预发布），不接受手工勾选。
 #
 # 版本门禁单独成 pipeline：与发布 pipeline 并发启动，但发布 pipeline 的第一个 stage
 # 用 cnb:await 等待它。cnb:resolve / cnb:await 按 key 配对，只能放在 stages 中
@@ -91,6 +92,9 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    # 注入 internal/buildinfo 的构建期变量（wake-build 会写进 wails.yaml 的 build.ldflags）；
+    # token 由 imports 的 kai.yml 提供，这里只固定正式构建标记。
+    DEV: 'false'
   stages:
     # 等版本门禁通过，并接收解析后的版本号与预发布标记。
     - name: 等待版本门禁
@@ -107,103 +111,47 @@
         version_base: INTERIOR_VERSION_BASE
         version_pkg: INTERIOR_VERSION_PKG
 
-    # CNB release 只搬运 GitHub 产物，不在本地打包；version_base / version_pkg 在这里
-    # 用于发布元数据留痕（GitHub 侧才真正把它们交给 NSIS / plist / nfpm）。
     - name: 同步脚本
       script: |
         # 卷会整体挂载 scripts/ci，先把本次提交里跟踪的脚本还原（未跟踪的模板脚本由缓存/下载提供）
         git checkout -- scripts/ci
         make fetch-scripts
 
-    - name: 从 GitHub Release 下载构建产物
+    # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
+    # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
+    # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里，GitHub 与 CNB 共用同一份。
+    # CNB 走 DaoCloud 镜像加速：Release 列表与产物下载都先走 files.m.daocloud.io，
+    # 失败自动回退 GitHub 官方源（CNB 出口 IP 直连 api.github.com 容易被限流成 403）。
+    - name: 下载 Swift 桥接库
       script: |
-        TAG="${INTERIOR_VERSION:-}"
-        if [ -z "${TAG}" ]; then
-          echo "错误：发布版本号为空，请检查版本门禁和 release-version 解析阶段"
-          exit 1
-        fi
-        GITHUB_API="https://api.github.com/repos/dtapps/kai"
-        DOWNLOAD_DIR="dist"
-        mkdir -p "${DOWNLOAD_DIR}"
+        set -eu
+        SWIFTBRIDGE_MIRROR=daocloud bash scripts/fetch-swiftbridge.sh
 
-        # 带重试的 curl（最多 3 次，间隔 5 秒）
-        curl_retry() {
-          local max=3 i=1
-          while [ $i -le $max ]; do
-            if output=$("$@" 2>&1); then
-              printf '%s\n' "$output"
-              return 0
-            fi
-            echo "  ⚠ 第 ${i}/${max} 次失败，5 秒后重试..."
-            sleep 5
-            i=$((i + 1))
-          done
-          echo "  ✗ 重试 ${max} 次后仍然失败"
-          printf '%s\n' "$output"
-          return 1
-        }
+    # 打包全部交给 Makefile 的两个目标：
+    #   wake-build  -> scripts/sync-wails3-version.sh 把 tag 去掉 v 后写入 wails.yaml 的
+    #                  project.version，再 WAILS_EXP_USE_WAKE=1 wails3 build setup 交叉产出全部目标；
+    #   goreleaser  -> 清空并重建 release/，把 bin/<os>-<arch>/ 下的安装包按契约名复制为
+    #                  release/Kai-<RawVersion>-<os>-<arch>.<ext>，并生成 dist/SHA256SUMS。
+    # 前端依赖安装与构建由 wails.yaml 的 frontend 配置（pnpm install / pnpm run build）驱动。
+    - name: Wake 打包并复制到 release/
+      script: |
+        make goreleaser-release VERSION="${INTERIOR_VERSION}"
 
-        HTTP_CODE=$(curl_retry curl -s -o /dev/null -w "%{http_code}" \
-          -H "Authorization: token ${KAI_GITHUB_TOKEN}" \
-          "${GITHUB_API}/releases/tags/${TAG}")
-
-        if [ "$HTTP_CODE" != "200" ]; then
-          echo "错误：GitHub 上未找到 ${TAG} 的 Release（HTTP ${HTTP_CODE}）"
-          exit 1
-        fi
-        echo "✓ 找到 GitHub Release: ${TAG}"
-
-        RELEASE_INFO=$(curl_retry curl -s \
-          -H "Authorization: token ${KAI_GITHUB_TOKEN}" \
-          "${GITHUB_API}/releases/tags/${TAG}")
-        ASSET_COUNT=$(printf '%s\n' "$RELEASE_INFO" | jq '.assets | length')
-        echo "共 ${ASSET_COUNT} 个附件"
-
-        # 保存 Release 信息，供后续替换下载链接生成发布内容使用
-        printf '%s\n' "$RELEASE_INFO" > release_info.json
-
-        if [ "$ASSET_COUNT" = "0" ]; then
-          echo "错误：Release 没有附件，请先在 GitHub Actions 完成构建"
-          exit 1
-        fi
-
-        for i in $(seq 0 $((ASSET_COUNT - 1))); do
-          ASSET_NAME=$(printf '%s\n' "$RELEASE_INFO" | jq -r ".assets[$i].name")
-          ASSET_URL=$(printf '%s\n' "$RELEASE_INFO" | jq -r ".assets[$i].browser_download_url")
-          echo "下载 ${ASSET_NAME}..."
-          curl_retry curl -sL \
-            -H "Authorization: token ${KAI_GITHUB_TOKEN}" \
-            -o "${DOWNLOAD_DIR}/${ASSET_NAME}" "${ASSET_URL}"
-          echo "  ✓ 完成"
-        done
-
-        echo ""
-        echo "下载完成："
-        ls -lh "${DOWNLOAD_DIR}/"
-
-        # ---- 校验打包产物：产物里的 commit 与当前检出提交是否一致 ----
-        # 预发布版本的产物里带 GIT_COMMIT 文件（打包时写进去的短 sha），
-        # 它必须与当前检出提交对得上，否则搬过去的就不是这次提交构建的产物。
-        # 正式版不带这个附件（GIT_COMMIT 仅预发布附带），跳过校验。
-        if [ -f "${DOWNLOAD_DIR}/GIT_COMMIT" ]; then
-          SHORT="$(tr -d '[:space:]' < "${DOWNLOAD_DIR}/GIT_COMMIT")"
-          CURRENT_COMMIT="$(git rev-parse HEAD)"
-          case "${CURRENT_COMMIT}" in
-            "${SHORT}"*)
-              echo "✓ 产物 GIT_COMMIT（${SHORT}）与当前检出提交一致" ;;
-            *)
-              echo "⚠ 产物 GIT_COMMIT（${SHORT}）与当前检出提交（${CURRENT_COMMIT}）不一致：搬过去的产物可能不是这次提交构建的" ;;
-          esac
-        else
-          echo "产物不带 GIT_COMMIT 附件（仅预发布附带），跳过 commit 校验"
-        fi
+    - name: 生成 SHA256SUMS
+      script: |
+        set -eu
+        sh scripts/ci/generate-sha256sums.sh release
+        echo "产物列表："
+        ls -lh release/
+        echo "SHA256SUMS："
+        cat release/SHA256SUMS
 
     - name: 生成 Release 正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       settings:
         mode: release
         version: ${INTERIOR_VERSION}
-        artifact_dir: dist
+        artifact_dir: release
         artifact_layout: single
         out_file: release_body.md
         fetch_tags: true
@@ -245,7 +193,7 @@
         type: UPLOAD
         tag: ${INTERIOR_VERSION}
         attachments:
-          - 'dist/*'
+          - 'release/*'
       exports:
         FILES: FILES
 
@@ -259,8 +207,7 @@
     # 不会重复创建）；comment=true 会在公告下追加一条 @ 发版日志助手 的评论，
     # 把「整理一份用户友好的更新日志」交给仓库 NPC。
     # nightly 每天一个 tag：靠 skip_versions 跳过（正常退出不报错），不刷 Issue 列表。
-    # 失败不阻断（allowFailure）：这一步跑在 Release 与附件都上传完之后，
-    # 这里红掉只会被 GitHub 侧 sync-cnb 记成「同步失败」，反而误导。所以只告警。
+    # 失败不阻断（allowFailure）：这一步跑在 Release 与附件都上传完之后，红掉不影响发布结果。
     - name: 生成发版公告正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       allowFailure: true
@@ -320,15 +267,15 @@
           echo "公告 Issue: #${ANNOUNCEMENT_ISSUE_NUMBER:-}（${ANNOUNCEMENT_ISSUE_ACTION:-}），评论：${ANNOUNCEMENT_COMMENT_STATUS:-}"
         fi
 
-master:
+main:
   # 手动触发：通过页面自定义按钮执行（按钮定义见 .cnb/web_trigger.yml）
   # 只需填版本号；是否预发布由版本号后缀决定（v1.2.3-rc.1 / v1.2.3-nightly.20260101 → 预发布），没有开关
   web_trigger_release:
     - *version_gate
     - *trigger_release
 
-  # API 触发：由 GitHub Actions 发布 Release 后调用 CNB Open API 触发（event=api_trigger_release）
-  # 只需通过 env 传入 version 变量（如 {"version":"v1.2.3"}），发布到 CNB
+  # API 触发：由外部调用 CNB Open API 触发（event=api_trigger_release）
+  # 只需通过 env 传入 version 变量（如 {"version":"v1.2.3"}）
   # 不需要 pre_release：判定与 GitHub 同口径，只看版本号后缀（传了也只会打一行提示）
   api_trigger_release:
     - *version_gate

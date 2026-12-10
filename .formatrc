@@ -14,10 +14,9 @@ YAMLFMT_ARGS=()
 YAML_TARGETS=(
   ".cnb"
   ".github"
-  "build"
   ".cnb.yml"
   ".golangci.yml"
-  "Taskfile.yml"
+  "wails.yaml"
 )
 YAML_EXCLUDES=(
   '*/node_modules/*'

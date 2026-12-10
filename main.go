@@ -40,7 +40,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-//go:embed build/trayicon.png
+//go:embed assets/trayicon.png
 var trayIcon []byte
 
 func init() {

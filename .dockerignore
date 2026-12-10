@@ -2,27 +2,30 @@
 .github
 .cnb
 .env
-.env.*
-**/.env
-**/.env.*
-bin
-**/node_modules
-frontend/coverage
-coverage.out
-coverage.html
-coverage-go.xml
-go-test-report.xml
-frontend/test-report.xml
-frontend/test-results.json
 .task
 .codebuddy
 .mimocode
 .vscode
 .trae
 .screenshots
-docs
-**/.DS_Store
-**/*.log
+.DS_Store
+*.log
+
+**/node_modules
+
+bin
+release
+dist
+
+/docs/
+
+coverage.out
+coverage.html
+frontend/coverage
+coverage-go.xml
+go-test-report.xml
+frontend/test-report.xml
+frontend/test-results.json
 
 # Ai
 AGENTS.md
@@ -35,3 +38,6 @@ AGENTS.md
 /scripts/ci/generate-sha256sums.sh
 /scripts/ci/generate-build-time.sh
 /scripts/ci/generate-git-commit.sh
+
+# Wails3
+.wails

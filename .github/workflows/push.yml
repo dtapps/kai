@@ -106,14 +106,14 @@ jobs:
       - name: 安装全部前端依赖
         run: make deps-node
 
-      - name: 生成 Wails TypeScript 绑定
-        run: make bindings
+      # - name: 生成 Wails TypeScript 绑定
+      #   run: make bindings
 
-      - name: 生成图标资源
-        run: make icons
+      # - name: 生成图标资源
+      #   run: make icons
 
-      - name: 同步版本号/应用名到构建资源
-        run: make build-assets
+      # - name: 同步版本号/应用名到构建资源
+      #   run: make build-assets
 
       - name: 生成 sqlc 代码
         run: make sqlc

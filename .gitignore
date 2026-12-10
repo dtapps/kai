@@ -1,34 +1,35 @@
+.env
 .task
+.codebuddy
+.mimocode
+.vscode
+.trae
+.screenshots
+.DS_Store
+*.log
+
+**/node_modules
+
 bin
-frontend/dist
-frontend/node_modules
-build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
-# 移动端生成文件（每台机器不同；overlay 含绝对路径）
-build/ios/xcode/overlay.json
-build/ios/xcode/gen/
-build/android/overlay.json
-build/android/gen/
+release
+dist
 
 # Swift 桥接编译产物（pkg/swiftbridge/scripts/build.sh 产出，均不进 git）
 # 动态库供纯 Go 端 purego 运行时 Dlopen 加载，静态库一并产出备用；kai_bridge.o 为编译中间文件。
 pkg/swiftbridge/libkai_bridge.dylib
 pkg/swiftbridge/libkai_bridge.a
+# 按架构命名的桥接库（go:embed 按目标架构读取；CI 从 swiftbridge Release 下载）
+pkg/swiftbridge/libkai_bridge_*.dylib
+pkg/swiftbridge/libkai_bridge_*.a
 pkg/swiftbridge/internal/swift/kai_bridge.o
 pkg/swiftbridge/internal/swift/libkai_bridge.a
 pkg/swiftbridge/internal/swift/libkai_bridge.dylib
 
-.codebuddy/
-.mimocode/
-.vscode/
-.trae/
-
-/docs/*-*-*.md
+/docs/????-??-??.md
+/docs/wails3
 /docs/*.png
 /docs/*.jpg
 /docs/*.gif
-
-.env
 
 coverage.out
 coverage.html
@@ -49,3 +50,6 @@ AGENTS.md
 /scripts/ci/generate-sha256sums.sh
 /scripts/ci/generate-build-time.sh
 /scripts/ci/generate-git-commit.sh
+
+# Wails3
+.wails

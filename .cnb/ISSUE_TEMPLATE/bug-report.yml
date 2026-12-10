@@ -7,7 +7,7 @@ body:
       value: |
         提交前请先搜索已有 Issue，避免重复报告。
 
-        安全问题请按[安全策略](https://cnb.cool/dtapp/kai/-/blob/master/SECURITY.md)私下报告，不要在此填写 API Key、Token、证书、代理密码、翻译原文或剪贴板内容。
+        安全问题请按[安全策略](https://cnb.cool/dtapp/kai/-/blob/main/SECURITY.md)私下报告，不要在此填写 API Key、Token、证书、代理密码、翻译原文或剪贴板内容。
 
   - type: input
     id: version

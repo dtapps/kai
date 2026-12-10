@@ -1,7 +1,7 @@
 # CNB Issue 模板：发版公告
 #
 # 规则：本模板只用于发版公告（Release Announcement）；缺陷反馈与功能建议使用各自模板。
-# 生效条件：模板文件必须放在默认分支（master）的 .cnb/ISSUE_TEMPLATE/ 目录下，
+# 生效条件：模板文件必须放在默认分支（main）的 .cnb/ISSUE_TEMPLATE/ 目录下，
 #           否则 CNB 不会识别（同名文件超过 10 个、单个超过 256KB 也不识别）。
 #
 # 字段口径与 scripts/ci/render-release-body.sh 生成的 Release 正文保持一致
@@ -37,7 +37,7 @@ body:
         **公告内容必须与实际 Release 一致**：Release 正文由 `scripts/ci/render-release-body.sh` 生成，
         下载链接与校验方式以 Release 页为准，公告里不要另编一套。
 
-        ⚠️ **安全问题不要开公开 Issue**：按 [SECURITY.md](https://cnb.cool/dtapp/kai/-/blob/master/SECURITY.md)
+        ⚠️ **安全问题不要开公开 Issue**：按 [SECURITY.md](https://cnb.cool/dtapp/kai/-/blob/main/SECURITY.md)
         走私下渠道，不要在此贴真实 API Key、Token、翻译内容或利用细节。
 
   # ---------- 版本信息 ----------

@@ -34,15 +34,6 @@ BUILD_DIR=bin
 # 开发服务器端口
 PORT ?= 9247
 
-# 根目录有 .env 就载入其中的构建变量（KEY=val 形式，# 注释与空行自动忽略）
-# 载入后下方 VERSION/... 用 ?= 定义，.env 同名值优先、缺失则回退默认值；命令行 make KEY=val 可再覆盖。
-ifneq (,$(wildcard $(CURDIR)/.env))
-include $(CURDIR)/.env
-export
-endif
-
-# 版本号
-VERSION     ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
 # 构建时间(UTC)
 BUILD_TIME  ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 # 提交短哈希
@@ -58,9 +49,6 @@ POSTHOG_TOKEN   ?=
 # 开发标记，true 为开发态，false 为正式构建
 DEV         ?= false
 
-# 合并 stderr 到 stdout
-FILTER := 2>&1
-
 # 默认目标
 help: ## 显示帮助信息
 	@echo "Kai 开发命令"
@@ -73,21 +61,6 @@ help: ## 显示帮助信息
 
 install: ## 安装前端依赖
 	pnpm --dir ./frontend install
-
-# -clean=true 生成前清理输出目录
-# -ts 生成 TypeScript
-# -i 使用 TS 接口
-# -names 使用名称而非 ID
-bindings: ## 生成 Wails 绑定
-	wails3 generate bindings -clean=true -ts -i
-
-icons: ## 生成图标资源
-	wails3 task common:generate:icons
-
-build-assets: ## 同步版本号/应用名到构建资源
-	wails3 task common:update:build-assets
-
-wails3-generate: bindings icons build-assets ## 生成 Wails 绑定/图标/webview/构建资源
 
 sqlc: ## 生成 sqlc 代码（internal/historystore internal/configstore internal/httplogstore）
 	cd internal/historystore && sqlc generate
@@ -117,87 +90,85 @@ swift-build: ## 手动编译 Swift 桥接动态库（libkai_bridge.dylib，含�
 code-generate: sqlc i18n swift-build ##  代码生成 sqlc i18n swift
 
 dev: ## 运行 Wails 开发模式
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 dev -port $(PORT)
+	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) $(WAKE_ENV) wails3 dev -port $(PORT)
 
 # ==================== 构建打包 ====================
-
-darwin-build: ## [macOS] 编译正式二进制 -> bin/Kai（不打包成 .app）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task darwin:build
-
-darwin-package: ## [macOS] 正式打包 -> bin/Kai.app（打包成 .app）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task darwin:package
-
-darwin-package-dmg: ## [macOS] 打包并生成 bin/Kai.dmg 安装包
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task darwin:package:dmg
-
-windows-build: ## [Windows] 编译正式二进制 -> bin/Kai.exe（不打包）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task windows:build
-
-windows-package: ## [Windows] 正式打包 -> bin/Kai.exe + 安装包（nsis/msix）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task windows:package
-
-linux-build: ## [Linux] 编译正式二进制（本地联调用）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task linux:build
-
-linux-package: ## [Linux] 正式打包 -> bin/Kai（本地联调用）
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) wails3 task linux:package
 
 build-frontend: ## 构建前端
 	pnpm --dir $(FRONTEND_DIR) build
 
+# ==================== Wake + GoReleaser 打包 ====================
+
+# 主程序名（产物文件名一律以它开头）
+APP_NAME ?= Kai
+
+# Wake 开关：变量存在即启用，值为 0 或空字符串不会关闭。
+WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
+
+# wails.yaml 里包含全部发布目标的 profile（向导生成的 setup 可直接用）。
+WAKE_PROFILE ?= setup
+
+# 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
+WAKE_OUTPUT ?= bin
+
+# ===== 版本变量块（原样复制，不要改）=====
+
+# 版本信息（支持外部传入）：VERSION=v1.2.3 make goreleaser-release
+# 注意：若本地存在形如 refs/tags/vX.Y.Z 的异常标签，git describe 会返回带路径前缀的
+# 版本号（如 refs/tags/v0.0.32-...），此处统一剥离该前缀，避免污染产物名。
+VERSION ?= $(shell v=$$(git describe --tags --always --dirty 2>/dev/null | sed 's|^refs/tags/||'); [ -n "$$v" ] && echo "$$v" || echo "dev")
+
+# 构建时注入的版本名：流水线在 tag 创建前构建，用 GORELEASER_CURRENT_TAG 覆盖当前 tag；
+# 本仓库的 tag 可能被 git describe 识别成 refs/tags/...，这里统一剥掉前缀。
+GORELEASER_CURRENT_TAG = $(patsubst refs/tags/%,%,$(VERSION))
+
+# RawVersion：去掉 tag 的 v 前缀，连字符原样保留。六种 tag 形态都在这里：
+#   1.2.3 / 1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101 / 20260101123456
+GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -E 's/^[vV]//')
+
+# 额外注入的 VERSION，取值与 GORELEASER_CURRENT_TAG 一致。
+GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
+
+# 传给 goreleaser 与版本脚本的环境变量（.Env 只认真实环境变量名）。
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)'
+
+# ===== 扩展点：注入参数 =====
+# GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
+# GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
+# 注入 internal/buildinfo 的构建期变量：整串就是一个 -ldflags 参数，多个 -X 用空格分隔。
+# 值里不能带空格（BUILD_TIME 是 RFC3339 无空格，token / 版本号也不含）。
+BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
+WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).Version=$(GORELEASER_RAW_VERSION) \
+	-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME) \
+	-X $(BUILDINFO_PKG).Dev=$(DEV) \
+	-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) \
+	-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) \
+	-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) \
+	-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)
+
+GORELEASER_EXTRA_ENV ?=
+GORELEASER_EXTRA_ARGS ?=
+
+# ===== 打包目标 =====
+
+.PHONY: wake-build goreleaser-release goreleaser-snapshot
+
+# 1) 写版本到 wails.yaml 的 project.version；2) 把 WAILS3_LDFLAGS 写进 build.ldflags；
+# 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
+wake-build:
+	$(GORELEASER_ENV) sh scripts/goreleaser/sync-wails3-version.sh
+	WAILS3_LDFLAGS='$(WAILS3_LDFLAGS)' sh scripts/goreleaser/sync-wails3-ldflags.sh
+	$(WAKE_ENV) wails3 build '$(WAKE_PROFILE)'
+
+# 快照构建（无需 tag）
+goreleaser-snapshot: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --snapshot --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
+
+# 发布构建（CI 需传 GORELEASER_CURRENT_TAG 或 VERSION）
+goreleaser-release: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
+
 # ==================== 其他 ====================
-
-clean: ## 清理构建产物
-	rm -rf frontend/dist frontend/bindings
-	rm -f kai bin/*
-
-tool-deps: ## 安装必要的工具
-	@echo "==> 安装必要的工具..."
-
-	wails3 version || true
-	go install github.com/wailsapp/wails/v3/cmd/wails3@latest
-	-wails3 version
-	@echo "==> wails3 工具安装或更新完成"
-
-	sqlc version || true
-	go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
-	-sqlc version
-	@echo "==> sqlc 工具安装或更新完成"
-
-	golangci-lint version || true
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-	-golangci-lint version
-	@echo "==> golangci-lint 工具安装或更新完成"
-
-	govulncheck version || true
-	go install golang.org/x/vuln/cmd/govulncheck@latest
-	-govulncheck version
-	@echo "==> govulncheck 工具安装或更新完成"
-
-	gojq --version || true
-	go install github.com/itchyny/gojq/cmd/gojq@latest
-	-gojq --version
-	@echo "==> gojq 工具安装或更新完成"
-
-	yamlfmt -version || true
-	go install github.com/google/yamlfmt/cmd/yamlfmt@latest
-	-yamlfmt -version
-	@echo "==> yamlfmt 工具安装或更新完成"
-
-	shfmt -version || true
-	go install mvdan.cc/sh/v3/cmd/shfmt@latest
-	-shfmt -version
-	@echo "==> shfmt 工具安装或更新完成"
-
-	dockerfmt version || true
-	go install github.com/reteps/dockerfmt@latest
-	-dockerfmt version
-	@echo "==> dockerfmt 工具安装或更新完成"
-
-	markdownfmt -version || true
-	go install github.com/Kunde21/markdownfmt/v3/cmd/markdownfmt@latest
-	-markdownfmt -version
-	@echo "==> markdownfmt 工具安装或更新完成"
 
 setup: deps ## 一键设置项目（默认执行）
 	@echo "🎉 Project setup completed!"
@@ -429,7 +400,7 @@ check: check-node check-go ## 检查/测试项目
 .PHONY: sync
 sync: ## 按 GIT_REMOTE 顺序先全部拉取合并，再统一推送（保留本地未提交改动）
 	@IFS=,; for r in $$GIT_REMOTE; do \
-		git fetch "$$r" && git merge --ff-only "$$r/master" || exit 1; \
+		git fetch "$$r" && git merge --ff-only "$$r/main" || exit 1; \
 	done
 	@IFS=,; for r in $$GIT_REMOTE; do git push "$$r" HEAD || exit 1; done
 	@echo "同步完成！"
@@ -515,10 +486,11 @@ junit-node: ## 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝�
 .PHONY: fetch-scripts
 fetch-scripts: ## 同步 CI 模板脚本（缺失下载，sha256 不同则更新）
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh --with release
+	sh scripts/ci/fetch-scripts.sh --with release,wails3
 
 .PHONY: update-fetch-scripts
 update-fetch-scripts: ## 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
+	mkdir -p scripts/ci
 	@platform=default; \
 	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
 		platform=github; \

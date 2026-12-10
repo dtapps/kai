@@ -35,6 +35,13 @@ esac
 DYLIB_OUT="libkai_bridge.dylib"
 A_OUT="libkai_bridge.a"
 
+# go:embed 按构建目标架构分别内嵌（embed_arm64.go / embed_amd64.go 读 libkai_bridge_<goarch>.dylib），
+# 故除固定名外再按 GOARCH 命名存一份，保证本地编译与 CI 下载的命名一致。
+case "$TARGET" in
+  x86_64-*) ARCH_NAME="amd64" ;;
+  *) ARCH_NAME="arm64" ;;
+esac
+
 # 先清理旧产物，确保每次都重新编译（避免源码已改但加载到带 bug 的旧 dylib / 旧 .a）。
 # 同时删除 pkg/swiftbridge/ 下已分发的旧 .a 与 .dylib，防止「重编后 app 仍是旧代码」。
 echo ">> cleaning stale build artifacts"
@@ -76,6 +83,9 @@ swiftc -emit-library \
 mkdir -p "${PKG_DIR}"
 cp -f "${DYLIB_OUT}" "${PKG_DIR}/${DYLIB_OUT}"
 cp -f "$A_OUT" "${PKG_DIR}/${A_OUT}"
+# 再按架构命名一份（go:embed 按目标架构读取 libkai_bridge_<goarch>.dylib）
+cp -f "${DYLIB_OUT}" "${PKG_DIR}/libkai_bridge_${ARCH_NAME}.dylib"
+cp -f "$A_OUT" "${PKG_DIR}/libkai_bridge_${ARCH_NAME}.a"
 
 # 清理源码目录下的编译产物（.o / .a / .dylib），只保留已 cp 到 PKG_DIR 的那份，
 # 确保 internal/swift/ 仅含 .swift 源码，不被编译产物污染。必须在 cp 之后执行。

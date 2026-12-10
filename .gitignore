@@ -1,5 +1,7 @@
 .task
 bin
+release
+dist
 frontend/dist
 frontend/node_modules
 build/linux/appimage/build
@@ -14,6 +16,9 @@ build/android/gen/
 # 动态库供纯 Go 端 purego 运行时 Dlopen 加载，静态库一并产出备用；kai_bridge.o 为编译中间文件。
 pkg/swiftbridge/libkai_bridge.dylib
 pkg/swiftbridge/libkai_bridge.a
+# 按架构命名的桥接库（go:embed 按目标架构读取；CI 从 swiftbridge Release 下载）
+pkg/swiftbridge/libkai_bridge_*.dylib
+pkg/swiftbridge/libkai_bridge_*.a
 pkg/swiftbridge/internal/swift/kai_bridge.o
 pkg/swiftbridge/internal/swift/libkai_bridge.a
 pkg/swiftbridge/internal/swift/libkai_bridge.dylib
@@ -23,7 +28,8 @@ pkg/swiftbridge/internal/swift/libkai_bridge.dylib
 .vscode/
 .trae/
 
-/docs/*-*-*.md
+/docs/????-??-??.md
+/docs/wails3
 /docs/*.png
 /docs/*.jpg
 /docs/*.gif
@@ -49,3 +55,6 @@ AGENTS.md
 /scripts/ci/generate-sha256sums.sh
 /scripts/ci/generate-build-time.sh
 /scripts/ci/generate-git-commit.sh
+
+# Wails3
+.wails

@@ -1,0 +1,268 @@
+# Swift 桥接库工作流
+#
+# 只做一件事：把 pkg/swiftbridge/internal/swift 下的 Swift 源码编译成静态库 (.a) 与动态库 (.dylib)，
+# 按架构分别打成几种压缩包，发到 GitHub Release 供外部下载。
+#
+# 触发条件：
+#   - push 到 main 且改动命中 pkg/swiftbridge/internal/swift/** 或 pkg/swiftbridge/scripts/**
+#     （默认按 nightly 出包，不需要手填版本号）
+#   - 手动执行（workflow_dispatch），版本号必填
+#
+# 版本号规则（与 release.yml 同口径，dtapps/release-version-action 解析）：
+#   1.2.3                    -> 正式版，Release 不勾选 prerelease
+#   v1.2.3                   -> 同上（v 前缀可有可无，统一归一成 v1.2.3）
+#   1.2.3-rc.1               -> 预发布（rc 渠道）
+#   1.2.3-beta.1             -> 预发布（beta 渠道）
+#   1.2.3-alpha.1            -> 预发布（alpha 渠道）
+#   1.2.3-nightly.20260101   -> 预发布（nightly 渠道）
+#   nightly                  -> push 触发的默认值（手动填也可）：不是版本号，自动推导成
+#                               <最近正式版 + 1 个补丁>-nightly.<UTC 构建日期>，
+#                               例如最近正式版 v0.2.7 → tag v0.2.8-nightly.20261114。
+#
+# 「是不是预发布」不接受人工勾选，只看版本号后缀：布尔输入会和版本号打架。
+#
+# action 输出两个版本字符串：tag 带 v（v1.2.3），version 不带 v（1.2.3）。
+# 发布 Release 时在 tag 前加 swiftbridge- 前缀（swiftbridge-v1.2.3），避免与主程序的 v* tag 冲突；
+# 产物文件名用不带 v 的 version（swiftbridge-1.2.3-darwin-arm64.*），避免出现双 v。
+# 不跑 validate 校验。
+#
+# 架构：矩阵并行跑 arm64 与 amd64 两条腿，都在 macos-26（Apple Silicon）上编译——
+# amd64 通过 swiftc -target x86_64-apple-macosx<SDK> 交叉编译（SDK 自带双架构切片），
+# 产物用 lipo 校验架构，避免依赖 Intel runner。
+name: SwiftBridge
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'pkg/swiftbridge/internal/swift/**'
+      - 'pkg/swiftbridge/scripts/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号。预发布看后缀：1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101；填 nightly 自动生成带日期的 nightly
+          版本；无后缀即正式版'
+        required: true
+        type: string
+        default: 'nightly'
+
+permissions:
+  contents: write
+
+# 并发策略：同一分支的多次触发串行排队，不取消正在运行的旧运行（与 release.yml 同口径）。
+concurrency:
+  group: swiftbridge-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # 版本解析：只跑 parse，不做 validate 校验。
+  # 输出 tag 带 v（v1.2.3），version 不带 v（1.2.3）。
+  version-gate:
+    # 只允许 main 分支执行：workflow_dispatch 在任意分支都能手动触发，这里统一拦截
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      version_type: ${{ steps.resolve.outputs.version_type }}
+      channel: ${{ steps.resolve.outputs.channel }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          # fetch-depth: 0 必须：nightly 推导要读完整 tag 历史
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: 解析版本号
+        id: resolve
+        uses: dtapps/release-version-action@v1.1.0
+        with:
+          mode: parse
+          version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || 'nightly' }}
+          default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly
+          fetch_tags: true
+          nightly_fallback: zero
+
+  # 两条腿并行：arm64 与 amd64，各自编译、打包、上传。
+  build:
+    needs: version-gate
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: arm64
+            bridge_arch: arm64
+          - goarch: amd64
+            bridge_arch: x86_64
+    runs-on: macos-26
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      # build.sh 按 GOARCH 推导 swiftc 目标（amd64 -> x86_64，arm64 -> arm64），
+      # 产出 pkg/swiftbridge/libkai_bridge.a 与 libkai_bridge.dylib。
+      - name: 编译 Swift 桥接库（${{ matrix.goarch }}）
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        shell: bash
+        run: bash pkg/swiftbridge/scripts/build.sh
+
+      # 架构必须与矩阵一致：交叉编译最容易出的错是「产物其实是宿主架构」，
+      # lipo 直接报真实切片，不一致立即失败。
+      - name: 校验产物架构（${{ matrix.bridge_arch }}）
+        shell: bash
+        env:
+          EXPECT: ${{ matrix.bridge_arch }}
+        run: |
+          set -euo pipefail
+          for f in pkg/swiftbridge/libkai_bridge.a pkg/swiftbridge/libkai_bridge.dylib; do
+            echo "== $f"
+            lipo -info "$f"
+            if ! lipo -archs "$f" | tr ' ' '\n' | grep -qx "$EXPECT"; then
+              echo "::error::$f 缺少 $EXPECT 架构（实际：$(lipo -archs "$f")）"
+              exit 1
+            fi
+          done
+
+      # 每种架构出两种压缩包（tar.gz / zip），目录内保持原始文件名，
+      # 解压后可直接把 .a / .dylib 拷进 pkg/swiftbridge/ 使用。
+      # 文件名里的版本段用 version（不带 v），所以产物是 swiftbridge-1.2.3-darwin-arm64.*
+      - name: 打包（${{ matrix.goarch }}）
+        shell: bash
+        env:
+          VERSION: ${{ needs.version-gate.outputs.version }}
+          ARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          BASE="swiftbridge-${VERSION}-darwin-${ARCH}"
+          STAGE="${RUNNER_TEMP}/stage/${BASE}"
+          rm -rf "${RUNNER_TEMP}/stage"
+          mkdir -p "${STAGE}" dist
+
+          cp pkg/swiftbridge/libkai_bridge.a "${STAGE}/"
+          cp pkg/swiftbridge/libkai_bridge.dylib "${STAGE}/"
+
+          # 版本与架构元数据：解压后无需回仓库就能知道产物出处
+          {
+            echo "name=swiftbridge"
+            echo "version=${VERSION}"
+            echo "release_tag=swiftbridge-${{ needs.version-gate.outputs.tag }}"
+            echo "darwin_arch=${ARCH}"
+            echo "goarch=${{ matrix.goarch }}"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "build_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          } > "${STAGE}/VERSION"
+
+          # 两种压缩包各打一份（-C 保证包内是 BASE/ 顶层目录，解压不散落）
+          tar -czf "dist/${BASE}.tar.gz" -C "$(dirname "${STAGE}")" "${BASE}"
+          ( cd "$(dirname "${STAGE}")" && zip -qr "${GITHUB_WORKSPACE}/dist/${BASE}.zip" "${BASE}" )
+
+          echo "产物："
+          ls -lh dist/
+
+      - name: 上传产物（${{ matrix.goarch }}）
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftbridge-darwin-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # 汇总两条腿的压缩包，生成 SHA256SUMS 并发布 Release。
+  release:
+    needs: [version-gate, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: 下载所有产物
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: swiftbridge-darwin-*
+          merge-multiple: true
+
+      - name: 生成 SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS
+          # 按文件名排序生成清单，生成后自校验；清单本身不进清单
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          echo "SHA256SUMS："
+          cat SHA256SUMS
+
+      - name: 生成 Release 正文
+        id: body
+        shell: bash
+        env:
+          # 发布用的 tag 带 swiftbridge- 前缀，与主程序的 v* tag 区分开
+          RELEASE_TAG: swiftbridge-${{ needs.version-gate.outputs.tag }}
+          VERSION: ${{ needs.version-gate.outputs.version }}
+          CHANNEL: ${{ needs.version-gate.outputs.channel }}
+          VERSION_TYPE: ${{ needs.version-gate.outputs.version_type }}
+          PRERELEASE: ${{ needs.version-gate.outputs.prerelease }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # 标题与 release.yml 同口径：预发布才追加（正式版 / 预发布）
+          RELEASE_TITLE="Kai Swift Bridge ${RELEASE_TAG}"
+          if [ "${PRERELEASE}" = "true" ]; then
+            RELEASE_TITLE="Kai Swift Bridge ${RELEASE_TAG} (${VERSION_TYPE})"
+          fi
+          echo "title=${RELEASE_TITLE}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## ${RELEASE_TITLE}"
+            echo
+            echo "- 版本：\`${VERSION}\`（${VERSION_TYPE} / ${CHANNEL}）"
+            echo "- 提交：[${COMMIT_SHA:0:7}](https://github.com/${GITHUB_REPOSITORY}/commit/${COMMIT_SHA})"
+            echo
+            echo "Swift 桥接库（\`libkai_bridge.a\` + \`libkai_bridge.dylib\`），按架构分别提供 tar.gz 与 zip 两种压缩包。"
+            echo
+            echo "### 下载"
+            echo
+            echo "| 架构 | tar.gz | zip |"
+            echo "| --- | --- | --- |"
+            for arch in arm64 amd64; do
+              echo "| darwin-${arch} | \`swiftbridge-${VERSION}-darwin-${arch}.tar.gz\` | \`swiftbridge-${VERSION}-darwin-${arch}.zip\` |"
+            done
+            echo
+            echo "校验和解压："
+            echo
+            echo '```bash'
+            echo "sha256sum -c SHA256SUMS"
+            echo "tar -xzf swiftbridge-${VERSION}-darwin-arm64.tar.gz"
+            echo '```'
+            echo
+            echo "### 校验和"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > release_body.md
+          cat release_body.md
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: swiftbridge-${{ needs.version-gate.outputs.tag }}
+          name: ${{ steps.body.outputs.title }}
+          draft: false
+          # 版本号带 rc/beta/alpha/nightly 后缀才勾预发布，正式版不勾
+          prerelease: ${{ needs.version-gate.outputs.prerelease }}
+          body_path: release_body.md
+          files: dist/*

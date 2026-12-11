@@ -376,7 +376,7 @@ jobs:
       - name: 发布发版公告
         id: announce
         if: needs.prepare.outputs.channel != 'nightly'
-        uses: dtapps/release-announce-action@v1.1.0
+        uses: dtapps/release-announce-action@v1.1.1
         with:
           mode: discussions
           token: ${{ env.ANNOUNCEMENT_TOKEN }}

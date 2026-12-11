@@ -20,7 +20,7 @@ require (
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261205
 	go.dtapp.net/library/contrib/http_log v1.0.13
 	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	google.golang.org/genai v1.80.0
 	modernc.org/sqlite v1.64.0
 )

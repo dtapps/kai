@@ -311,7 +311,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.1.1
+        uses: dtapps/release-changelog-action@v1.1.5
         with:
           mode: release
           version: ${{ needs.prepare.outputs.tag }}
@@ -365,7 +365,7 @@ jobs:
         id: changelog
         # 渠道判断：nightly 不刷公告列表；插件的 skip_versions 作为兜底再拦一道。
         if: needs.prepare.outputs.channel != 'nightly'
-        uses: dtapps/release-changelog-action@v1.1.1
+        uses: dtapps/release-changelog-action@v1.1.5
         with:
           mode: discussions
           version: ${{ env.VERSION }}

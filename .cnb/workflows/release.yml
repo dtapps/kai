@@ -90,11 +90,11 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/github.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/kai.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
+    # 匿名使用统计（PostHog）密钥：POSTHOG_TOKEN / POSTHOG_PROJECT_ID
+    - https://cnb.cool/dtapp/envs/-/blob/main/posthog.yml
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
-    # 注入 internal/buildinfo 的构建期变量（wake-build 会写进 wails.yaml 的 build.ldflags）；
-    # token 由 imports 的 kai.yml 提供，这里只固定正式构建标记。
-    DEV: 'false'
+    # 构建期变量由 make wake-build 写入 wails.yaml 的 build.ldflags；token 由 imports 的 kai.yml 提供。
   stages:
     # 等版本门禁通过，并接收解析后的版本号与预发布标记。
     - name: 等待版本门禁
@@ -134,13 +134,23 @@
     #                  release/Kai-<RawVersion>-<os>-<arch>.<ext>，并生成 dist/SHA256SUMS。
     # 前端依赖安装与构建由 wails.yaml 的 frontend 配置（pnpm install / pnpm run build）驱动。
     - name: Wake 打包并复制到 release/
+      env:
+        WAILS_EXP_USE_WAKE: '1'
+        WAILS_PUREGO: '1'
+        VERSION: ${INTERIOR_VERSION}
+        REPO_SOURCE: cnb
+        CNB_TOKEN: ${UPDATE_TOKEN}
+        # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
+        POSTHOG_TOKEN: ${POSTHOG_TOKEN}
+        POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID}
       script: |
-        make goreleaser-release VERSION="${INTERIOR_VERSION}"
+        make goreleaser-release
 
-    - name: 生成 SHA256SUMS
+    - name: 复制 goreleaser 的 SHA256SUMS
       script: |
         set -eu
-        sh scripts/ci/generate-sha256sums.sh release
+        # goreleaser 已按 checksum.extra_files 生成 dist/SHA256SUMS；release/ 才是发布目录，这里搬进来。
+        cp dist/SHA256SUMS release/SHA256SUMS
         echo "产物列表："
         ls -lh release/
         echo "SHA256SUMS："

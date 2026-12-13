@@ -4,7 +4,6 @@ project:
   name: Kai
   product_name: Kai
   identifier: net.dtapp.kai
-  version: 0.1.0
   binary_name: kai
   company: DTApp
   description: 常驻系统托盘的翻译工具，支持输入翻译、截图翻译与复制键取词翻译，并内置 OCR。
@@ -13,7 +12,9 @@ project:
     selection translation, plus built-in OCR.
   kind: gui
   icon: assets/appicon.png
-  # Wake 编译时自动把 git revision 注入到这个变量
+  # Wake 自动处理
+  version_file: internal/buildinfo/version.go
+  version_symbol: Version
   commit_symbol: cnb.cool/dtapp/kai/internal/buildinfo.GitCommit
 frontend:
   directory: frontend
@@ -32,10 +33,19 @@ build:
     CGO_ENABLED: '0'
 darwin:
   icon: assets/appicon.png
+  product_name: Kai
+  identifier: net.dtapp.kai
+  build_number: 1
 linux:
   icon: assets/appicon.png
+  product_name: Kai
+  identifier: net.dtapp.kai
+  build_number: 1
 windows:
   icon: assets/appicon.ico
+  product_name: Kai
+  identifier: net.dtapp.kai
+  build_number: 1
 targets:
   darwin/arm64:
     environment:

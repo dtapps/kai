@@ -5,46 +5,45 @@ import (
 	"testing"
 )
 
-// setDev 临时修改 Dev 变量（包级可变状态），测试结束自动还原。
-func setDev(t *testing.T, v string) {
+// setVersion 临时修改 Version 变量（包级可变状态），测试结束自动还原。
+func setVersion(t *testing.T, v string) {
 	t.Helper()
-	old := Dev
-	Dev = v
-	t.Cleanup(func() { Dev = old })
+	old := Version
+	Version = v
+	t.Cleanup(func() { Version = old })
 }
 
 func TestIsDev(t *testing.T) {
 	cases := []struct {
-		name string
-		dev  string
-		want bool
+		name    string
+		version string
+		want    bool
 	}{
-		{"字符串 true", "true", true},
-		{"数字 1", "1", true},
-		{"字符串 false", "false", false},
-		{"空串（未注入）", "", false},
-		{"大写 TRUE（严格匹配不认）", "TRUE", false},
-		{"其它值", "yes", false},
+		{"本地默认 0.0.0", "0.0.0", true},
+		{"发布版本", "1.2.3", false},
+		{"补丁版", "0.0.1", false},
+		{"预发布", "0.0.0-rc.1", false},
+		{"nightly", "0.0.1-nightly.20260101", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			setDev(t, c.dev)
+			setVersion(t, c.version)
 			if got := IsDev(); got != c.want {
-				t.Fatalf("IsDev() = %v, want %v (Dev=%q)", got, c.want, c.dev)
+				t.Fatalf("IsDev() = %v, want %v (Version=%q)", got, c.want, c.version)
 			}
 		})
 	}
 }
 
 func TestDataHome(t *testing.T) {
-	setDev(t, "true")
+	setVersion(t, "0.0.0")
 	if got := DataHome(); got != ".kai.dev" {
-		t.Fatalf("Dev=true 时 DataHome() = %q, want %q", got, ".kai.dev")
+		t.Fatalf("Version=0.0.0 时 DataHome() = %q, want %q", got, ".kai.dev")
 	}
 
-	setDev(t, "false")
+	setVersion(t, "1.2.3")
 	if got := DataHome(); got != ".kai" {
-		t.Fatalf("Dev=false 时 DataHome() = %q, want %q", got, ".kai")
+		t.Fatalf("Version=1.2.3 时 DataHome() = %q, want %q", got, ".kai")
 	}
 }
 
@@ -52,7 +51,7 @@ func TestDirsAreUnderHome(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator), "home", "tester")
 
 	t.Run("发布模式", func(t *testing.T) {
-		setDev(t, "false")
+		setVersion(t, "1.2.3")
 		wantData := filepath.Join(home, ".kai")
 		if got := DataDir(home); got != wantData {
 			t.Fatalf("DataDir() = %q, want %q", got, wantData)
@@ -66,7 +65,7 @@ func TestDirsAreUnderHome(t *testing.T) {
 	})
 
 	t.Run("开发模式", func(t *testing.T) {
-		setDev(t, "1")
+		setVersion(t, "0.0.0")
 		wantData := filepath.Join(home, ".kai.dev")
 		if got := DataDir(home); got != wantData {
 			t.Fatalf("DataDir() = %q, want %q", got, wantData)
@@ -82,7 +81,7 @@ func TestDirsAreUnderHome(t *testing.T) {
 
 // 数据库与日志都必须在数据根目录之下，否则卸载/清理会漏文件。
 func TestDBAndLogDirAreUnderDataDir(t *testing.T) {
-	setDev(t, "false")
+	setVersion(t, "1.2.3")
 	home := t.TempDir()
 	data := DataDir(home)
 

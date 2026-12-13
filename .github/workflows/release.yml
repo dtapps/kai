@@ -100,15 +100,12 @@ jobs:
           fetch_tags: true
           allow_existing_nightly: true
 
-  # 生成构建与发布参数（build_time / GIT_COMMIT / commit_sha / 发布标题）；版本解析结果直接复用 version-gate。
+  # 生成发布参数（发布标题）；版本解析结果直接复用 version-gate。
   prepare:
     needs: version-gate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     outputs:
-      build_time: ${{ steps.gen.outputs.build_time }}
-      git_commit: ${{ steps.gen.outputs.git_commit }}
-      commit_sha: ${{ steps.gen.outputs.commit_sha }}
       version: ${{ needs['version-gate'].outputs.version }}
       version_base: ${{ needs['version-gate'].outputs.version_base }}
       version_pkg: ${{ needs['version-gate'].outputs.version_pkg }}
@@ -140,9 +137,6 @@ jobs:
           fi
 
           {
-            echo "build_time=$(bash scripts/get-build-time.sh)"
-            echo "git_commit=$(git rev-parse --short HEAD)"
-            echo "commit_sha=$(git rev-parse HEAD)"
             echo "version=${VERSION}"
             echo "tag=${TAG}"
             echo "prerelease=${PRERELEASE}"
@@ -241,16 +235,24 @@ jobs:
         env:
           WAILS_EXP_USE_WAKE: '1'
           WAILS_PUREGO: '1'
-          # 注入 internal/buildinfo 的构建期变量（wake-build 会写进 wails.yaml 的 build.ldflags）
-          DEV: 'false'
+          VERSION: ${{ needs.prepare.outputs.tag }}
+          REPO_SOURCE: github
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
           POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
           POSTHOG_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
-        run: make goreleaser-release VERSION='${{ needs.prepare.outputs.tag }}'
+        run: make goreleaser-release
+
+      # goreleaser 已按 checksum.extra_files 生成 dist/SHA256SUMS；release/ 才是发布目录，这里搬进来。
+      - name: 复制 goreleaser 的 SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp dist/SHA256SUMS release/SHA256SUMS
+          ls -lh release/
 
       # release/ 下的文件名已是契约名（Kai-<RawVersion>-<os>-<arch>.<ext>），直接平铺上传。
-      # dist/SHA256SUMS 不在这里上传——release job 会用 generate-sha256sums.sh 重新生成。
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
@@ -300,23 +302,12 @@ jobs:
           echo "发布版本: ${{ needs.prepare.outputs.tag }}（${{ needs.prepare.outputs.version_type }} / ${{ needs.prepare.outputs.channel }}）"
           ls -lh release/
 
-      - name: 生成 SHA256SUMS
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/ci/generate-sha256sums.sh release
-
-          echo "SHA256SUMS："
-          cat release/SHA256SUMS
-
       - name: 生成 Release 正文
         id: changelog
         uses: dtapps/release-changelog-action@v1.1.6
         with:
           mode: release
           version: ${{ needs.prepare.outputs.tag }}
-          commit: ${{ needs.prepare.outputs.commit_sha }}
-          build_time: ${{ needs.prepare.outputs.build_time }}
           stable_url: https://github.com/${{ github.repository }}/releases/latest
           artifact_dir: release
           fetch_tags: false
@@ -421,10 +412,6 @@ jobs:
 
           VERSION="${{ needs.prepare.outputs.version }}"
           TAG="${{ needs.prepare.outputs.tag }}"
-          BUILD_TIME="${{ needs.prepare.outputs.build_time }}"
-          # 将 UTC 构建时间转换为中国时区（UTC+8）用于通知展示，SHA256SUMS 比对仍用原始 UTC。
-          BUILD_TIME_CN=$(date -d "${BUILD_TIME}" -u +'%Y-%m-%d %H:%M:%S' 2>/dev/null)
-          BUILD_TIME_CN="${BUILD_TIME_CN} (UTC+8)"
           REPO="${{ github.repository }}"
           RELEASE_URL="https://github.com/${REPO}/releases/tag/${TAG}"
 
@@ -435,14 +422,8 @@ jobs:
           if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then
             TITLE="Kai v${VERSION} (${VERSION_TYPE}) 构建完成"
           fi
-          # 提交信息给完整 sha + 可点击链接：短 sha 只用于展示，链接指向 GitHub 上的那次提交
-          COMMIT_SHA="${{ needs.prepare.outputs.commit_sha }}"
-          COMMIT_SHORT="${{ needs.prepare.outputs.git_commit }}"
-          COMMIT_URL="https://github.com/${{ github.repository }}/commit/${COMMIT_SHA}"
           DESP="**版本**: \`${VERSION}\`  "$'\n'
           DESP="${DESP}**渠道**: ${CHANNEL}（${VERSION_TYPE}）  "$'\n'
-          DESP="${DESP}**构建时间**: ${BUILD_TIME_CN}  "$'\n'
-          DESP="${DESP}**Git 提交**: [${COMMIT_SHORT}](${COMMIT_URL})  "$'\n'
           DESP="${DESP}**GitHub Release**: [${TAG}](${RELEASE_URL})  "$'\n'
 
           echo "推送 ServerChan3 通知: ${TITLE}"

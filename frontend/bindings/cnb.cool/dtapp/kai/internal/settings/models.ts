@@ -226,11 +226,6 @@ export interface Settings {
     "updater": UpdaterConfig;
 
     /**
-     * UpdaterCNBTokenConfigured CNB 更新 token 是否可用（构建期注入，不持久化）。
-     */
-    "updater_cnb_token_configured": boolean;
-
-    /**
      * AnalyticsEnabled 匿名使用统计开关（默认关闭，opt-in）。开启后不初始化 PostHog client、不上报任何数据。
      * 配置文件与前端 UI 共用此字段（Go 读 settings.json，前端经 GetConfig/SaveConfig 读写）。
      */
@@ -263,8 +258,8 @@ export interface TTSConfig {
 }
 
 /**
- * UpdaterConfig 自动更新相关配置（仅 Prerelease / CheckIntervalHours / AutoRestart / Source
- * 这类用户可决策项；token / provider / 资源匹配规则由 main.go 代码固定，不在此配置）。
+ * UpdaterConfig 自动更新相关配置（仅 Prerelease / CheckIntervalHours / AutoRestart
+ * 这类用户可决策项；更新源 / token / provider / 资源匹配规则由 main.go 代码固定，不在此配置）。
  */
 export interface UpdaterConfig {
     /**
@@ -286,10 +281,4 @@ export interface UpdaterConfig {
      * 关闭时更新包会停留在「已就绪」状态，用户可经托盘菜单「重启并安装更新」手动生效。
      */
     "auto_restart": boolean;
-
-    /**
-     * Source 指定更新检测源："github" / "cnb"，默认 "github"。
-     * 检测、下载与校验均使用该源，与界面语言无关；CNB 需要内置 token。
-     */
-    "source": string;
 }

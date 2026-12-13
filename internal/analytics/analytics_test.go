@@ -53,14 +53,14 @@ func newStateFixture(t *testing.T) *stateFixture {
 	t.Helper()
 
 	oldToken := buildinfo.PosthogToken
-	oldDev := buildinfo.Dev
+	oldVersion := buildinfo.Version
 	oldDeviceOK := deviceOK
 	t.Cleanup(func() {
 		mu.Lock()
 		ss = nil
 		mu.Unlock()
 		buildinfo.PosthogToken = oldToken
-		buildinfo.Dev = oldDev
+		buildinfo.Version = oldVersion
 		deviceOK = oldDeviceOK
 		devUpload.Store(false)
 	})
@@ -86,7 +86,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("未配置 token", func(t *testing.T) {
 		buildinfo.PosthogToken = ""
-		buildinfo.Dev = "false"
+		buildinfo.Version = "1.2.3"
 		deviceOK = true
 		f.set(true)
 
@@ -98,7 +98,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("设备 ID 不可用", func(t *testing.T) {
 		buildinfo.PosthogToken = "phc_test"
-		buildinfo.Dev = "false"
+		buildinfo.Version = "1.2.3"
 		deviceOK = false
 
 		on, reason := analyticsState()
@@ -109,7 +109,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("dev 构建拦截", func(t *testing.T) {
 		buildinfo.PosthogToken = "phc_test"
-		buildinfo.Dev = "true"
+		buildinfo.Version = "0.0.0"
 		deviceOK = true
 		f.set(true)
 
@@ -121,7 +121,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("dev 构建 + 显式开启 dev 上报", func(t *testing.T) {
 		buildinfo.PosthogToken = "phc_test"
-		buildinfo.Dev = "true"
+		buildinfo.Version = "0.0.0"
 		deviceOK = true
 		EnableDevUpload()
 
@@ -133,7 +133,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("用户关闭", func(t *testing.T) {
 		buildinfo.PosthogToken = "phc_test"
-		buildinfo.Dev = "false"
+		buildinfo.Version = "1.2.3"
 		deviceOK = true
 		f.set(false)
 
@@ -145,7 +145,7 @@ func TestAnalyticsStateReasons(t *testing.T) {
 
 	t.Run("全部条件满足", func(t *testing.T) {
 		buildinfo.PosthogToken = "phc_test"
-		buildinfo.Dev = "false"
+		buildinfo.Version = "1.2.3"
 		deviceOK = true
 		f.set(true)
 
@@ -171,11 +171,11 @@ func TestAnalyticsReasonKeysAreDistinct(t *testing.T) {
 	keys[k] = true
 
 	deviceOK = true
-	buildinfo.Dev = "true"
+	buildinfo.Version = "0.0.0"
 	_, k = analyticsState()
 	keys[k] = true
 
-	buildinfo.Dev = "false"
+	buildinfo.Version = "1.2.3"
 	f.set(false)
 	_, k = analyticsState()
 	keys[k] = true
@@ -189,7 +189,7 @@ func TestEnabledMirrorsState(t *testing.T) {
 	f := newStateFixture(t)
 
 	buildinfo.PosthogToken = "phc_test"
-	buildinfo.Dev = "false"
+	buildinfo.Version = "1.2.3"
 	deviceOK = true
 	f.set(true)
 	if !Enabled() {
@@ -202,7 +202,7 @@ func TestEnabledMirrorsState(t *testing.T) {
 	}
 
 	f.set(true)
-	buildinfo.Dev = "true"
+	buildinfo.Version = "0.0.0"
 	if Enabled() {
 		t.Fatal("dev 构建未开启 dev 上报时 Enabled() 应为 false")
 	}
@@ -221,7 +221,7 @@ func TestEnabledWithoutService(t *testing.T) {
 	mu.Unlock()
 
 	buildinfo.PosthogToken = "phc_test"
-	buildinfo.Dev = "false"
+	buildinfo.Version = "1.2.3"
 	deviceOK = true
 
 	if Enabled() {
@@ -254,7 +254,7 @@ func TestTrackAndErrorAreNoopWhenDisabled(t *testing.T) {
 	f := newStateFixture(t)
 	f.set(false)
 	buildinfo.PosthogToken = ""
-	buildinfo.Dev = "false"
+	buildinfo.Version = "1.2.3"
 	deviceOK = true
 
 	Track(EventAppStarted, map[string]any{"a": 1})
@@ -285,7 +285,7 @@ func TestSetEnabledWithoutService(t *testing.T) {
 func TestSetEnabledPersists(t *testing.T) {
 	f := newStateFixture(t)
 	buildinfo.PosthogToken = ""
-	buildinfo.Dev = "false"
+	buildinfo.Version = "1.2.3"
 	deviceOK = true
 
 	if err := SetEnabled(true); err != nil {

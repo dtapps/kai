@@ -29,7 +29,7 @@ func setWindowTheme(window application.Window, dark bool) {
 		if dark {
 			name = "NSAppearanceNameDarkAqua"
 		}
-		namePointer := uintptr(unsafe.Pointer(unsafe.StringData(name + "\x00")))
+		namePointer := uintptr(unsafe.Pointer(unsafe.StringData(name + "\x00"))) //nolint:gosec // 与 Objective-C 交互所必需，需传 C 字符串指针
 		nsString := objc.ID(objc.GetClass("NSString")).Send(stringWithUTF8String, namePointer)
 		appearance := objc.ID(objc.GetClass("NSAppearance")).Send(appearanceNamed, nsString)
 		if appearance != 0 {

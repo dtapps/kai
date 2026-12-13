@@ -148,6 +148,7 @@ EOF
 group_skill() {
   cat <<'EOF'
 scripts/ci/sync-skill-version.sh
+scripts/ci/changed-skills.sh
 EOF
 }
 

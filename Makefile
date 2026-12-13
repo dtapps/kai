@@ -1,8 +1,6 @@
 # 设置默认目标
 .DEFAULT_GOAL := setup
 
-.PHONY: help icons build-assets dev darwin-build darwin-package darwin-dmg windows-build windows-package linux-build linux-package tidy bindings sqlc swift-build lint-go lint-fe fmt-fe format-swift check-cross
-
 # 环境变量优先级高于 .env：include 的赋值会覆盖环境值，先暂存一份
 ifeq ($(origin GIT_REMOTE),environment)
     GIT_REMOTE_ENV := $(GIT_REMOTE)
@@ -26,8 +24,8 @@ export GIT_REMOTE
 # 前端项目目录
 FRONTEND_DIR = frontend
 
-# 编译输出目录
-BUILD_DIR=bin
+# 前端依赖源（默认官方源；国内镜像可能缺包导致 404，可用 NPM_REGISTRY=... 覆盖）
+NPM_REGISTRY ?= https://registry.npmjs.org
 
 # ==================== 构建配置 ====================
 
@@ -36,8 +34,6 @@ PORT ?= 9247
 
 # 构建时间(UTC)
 BUILD_TIME  ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-# 提交短哈希
-GIT_COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "")
 # GitHub API Token
 GITHUB_TOKEN ?=
 # CNB API Token
@@ -46,8 +42,6 @@ CNB_TOKEN   ?=
 POSTHOG_PROJECT_ID   ?=
 # PostHog Project token
 POSTHOG_TOKEN   ?=
-# 开发标记，true 为开发态，false 为正式构建
-DEV         ?= false
 
 # 默认目标
 help: ## 显示帮助信息
@@ -59,10 +53,12 @@ help: ## 显示帮助信息
 
 # ==================== 开发工具 ====================
 
-install: ## 安装前端依赖
-	pnpm --dir ./frontend install
+.PHONY: install sqlc i18n i18n-go i18n-frontend swift-build code-generate dev
 
-sqlc: ## 生成 sqlc 代码（internal/historystore internal/configstore internal/httplogstore）
+install: ## 安装前端依赖
+	pnpm --dir $(FRONTEND_DIR) install
+
+sqlc: ## 生成 sqlc 代码
 	cd internal/historystore && sqlc generate
 	cd internal/configstore && sqlc generate
 	cd internal/httplogstore && sqlc generate
@@ -90,7 +86,9 @@ swift-build: ## 手动编译 Swift 桥接动态库（libkai_bridge.dylib，含�
 code-generate: sqlc i18n swift-build ##  代码生成 sqlc i18n swift
 
 dev: ## 运行 Wails 开发模式
-	VERSION=$(VERSION) BUILD_TIME=$(BUILD_TIME) GIT_COMMIT=$(GIT_COMMIT) GITHUB_TOKEN=$(GITHUB_TOKEN) CNB_TOKEN=$(CNB_TOKEN) POSTHOG_PROJECT_ID=$(POSTHOG_PROJECT_ID) POSTHOG_TOKEN=$(POSTHOG_TOKEN) DEV=$(DEV) $(WAKE_ENV) wails3 dev -port $(PORT)
+	wails3-wake-cli govar set internal/buildinfo/version.go Version=0.0.0
+	wails3-wake-cli set 'build.ldflags=["-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)", "-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]'
+	$(WAKE_ENV) wails3 dev -port $(PORT)
 
 # ==================== 构建打包 ====================
 
@@ -135,16 +133,11 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
-# 注入 internal/buildinfo 的构建期变量：整串就是一个 -ldflags 参数，多个 -X 用空格分隔。
+# 注入 internal/buildinfo 的构建期变量：wails.yaml 的 build.ldflags 必须是一个字符串列表，
+# 所以这里直接写成 YAML 流式序列，由 wails3-wake-cli 解析后写入。
 # 值里不能带空格（BUILD_TIME 是 RFC3339 无空格，token / 版本号也不含）。
 BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
-WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).Version=$(GORELEASER_RAW_VERSION) \
-	-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME) \
-	-X $(BUILDINFO_PKG).Dev=$(DEV) \
-	-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) \
-	-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) \
-	-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) \
-	-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)
+WAILS3_LDFLAGS ?= ["-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)", "-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]
 
 GORELEASER_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=
@@ -153,11 +146,16 @@ GORELEASER_EXTRA_ARGS ?=
 
 .PHONY: wake-build goreleaser-release goreleaser-snapshot
 
-# 1) 写版本到 wails.yaml 的 project.version；2) 把 WAILS3_LDFLAGS 写进 build.ldflags；
+# 1) 用 wails3-wake-cli 把版本写进 internal/buildinfo/version.go（wails.yaml 用 version_file / version_symbol 读取）；
+# 2) 用 wails3-wake-cli 把 WAILS3_LDFLAGS 写进 build.ldflags（保留注释与顺序）；
 # 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
 wake-build:
-	$(GORELEASER_ENV) sh scripts/goreleaser/sync-wails3-version.sh
-	WAILS3_LDFLAGS='$(WAILS3_LDFLAGS)' sh scripts/goreleaser/sync-wails3-ldflags.sh
+	wails3-wake-cli govar set internal/buildinfo/version.go Version='$(GORELEASER_RAW_VERSION)'
+	@if [ -n '$(WAILS3_LDFLAGS)' ]; then \
+		wails3-wake-cli set 'build.ldflags=$(WAILS3_LDFLAGS)'; \
+	else \
+		echo '没有 WAILS3_LDFLAGS，跳过 build.ldflags'; \
+	fi
 	$(WAKE_ENV) wails3 build '$(WAKE_PROFILE)'
 
 # 快照构建（无需 tag）
@@ -188,7 +186,7 @@ deps-go: ## 安装全部 Go 依赖
 .PHONY: deps-node
 deps-node: ## 安装全部前端依赖
 	@echo "[Deps] 安装前端依赖..."
-	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline
+	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline --registry=$(NPM_REGISTRY)
 
 # --latest (无视版本限制，强制升最新)
 .PHONY: update-deps
@@ -205,35 +203,22 @@ update-deps-go: ## 更新全部 Go 依赖
 .PHONY: update-deps-node
 update-deps-node: ## 更新全部前端依赖
 	@echo "[Deps] 更新前端依赖..."
-	pnpm --dir $(FRONTEND_DIR) update --latest
-	pnpm --dir $(FRONTEND_DIR) prune
+	pnpm --dir $(FRONTEND_DIR) update --latest --registry=$(NPM_REGISTRY)
+	pnpm --dir $(FRONTEND_DIR) prune --registry=$(NPM_REGISTRY)
 
 .PHONY: update-deps-pnpm
 update-deps-pnpm: ## 更新 pnpm 自身的版本锁定（package.json 的 packageManager 字段）
 	@echo "[Deps] 更新 pnpm 版本锁定..."
 	@latest="$$(npm view pnpm version)"; \
 	echo "[Deps] packageManager → pnpm@$${latest}"; \
-	pnpm --dir $(FRONTEND_DIR) pkg set packageManager=pnpm@$${latest}
+	pnpm --dir $(FRONTEND_DIR) pkg set packageManager=pnpm@$${latest} --registry=$(NPM_REGISTRY)
 
 .PHONY: deps-clean
 deps-clean: ## 删除未使用的依赖：knip --fix 把它们从 package.json 摘掉，
 	@echo "[Deps] 删除未使用的依赖..."
 	pnpm --dir $(FRONTEND_DIR) run deps:clean
-	pnpm --dir $(FRONTEND_DIR) install --lockfile-only
-	pnpm --dir $(FRONTEND_DIR) prune
-
-# ==================== 检查 / 测试 ====================
-
-check-cross: ## 交叉编译验证（darwin/arm64 开 CGO + windows CGO=0；过滤 ld:warning）
-	@echo "==> 交叉编译 darwin/arm64 (CGO)"
-	GOOS=darwin GOARCH=arm64 go build ./... 2>&1 | grep -v 'ld: warning' || true
-# 	@echo "==> 交叉编译 darwin/amd64 (CGO)"
-# 	GOOS=darwin GOARCH=amd64 go build ./... 2>&1 | grep -v 'ld: warning' || true
-# 	@echo "==> 交叉编译 windows/arm64 (CGO_ENABLED=0)"
-# 	GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build ./... 2>&1 | grep -v 'ld: warning' || true
-	@echo "==> 交叉编译 windows/amd64 (CGO_ENABLED=0)"
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./... 2>&1 | grep -v 'ld: warning' || true
-	@echo "==> 交叉编译验证完成"
+	pnpm --dir $(FRONTEND_DIR) install --lockfile-only --registry=$(NPM_REGISTRY)
+	pnpm --dir $(FRONTEND_DIR) prune --registry=$(NPM_REGISTRY)
 
 #####################
 ## 格式化 相关
@@ -359,12 +344,12 @@ STRICT_CHECKS ?= $(if $(filter true,$(CI)),0,1)
 .PHONY: check-node-install
 check-node-install: ## 同步前端依赖 (确保环境一致)
 	@echo "[Check] -> 同步前端依赖 (确保环境一致)..."
-	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline
+	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline --registry=$(NPM_REGISTRY)
 
 .PHONY: check-node-audit
 check-node-audit: ## 检查前端安全漏洞 (仅高危阻断)
 	@echo "[Check] -> 检查前端安全漏洞 (仅高危阻断)..."
-	pnpm --dir $(FRONTEND_DIR) audit --production --audit-level high --registry=https://registry.npmjs.org
+	pnpm --dir $(FRONTEND_DIR) audit --production --audit-level high --registry=$(NPM_REGISTRY)
 
 .PHONY: check-node-outdated
 check-node-outdated: ## 检查前端过时依赖
@@ -372,10 +357,15 @@ check-node-outdated: ## 检查前端过时依赖
 	# 「有新版可用」不该卡住流水线：流水线里降级为提示，本地仍按 STRICT_CHECKS 失败。
 	@echo "[Check] -> 检查前端过时依赖..."
 	@if [ "$(STRICT_CHECKS)" = "1" ]; then \
-		pnpm --dir $(FRONTEND_DIR) outdated; \
+		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY) || exit 1; \
 	else \
-		pnpm --dir $(FRONTEND_DIR) outdated || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"; \
+		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY) || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"; \
 	fi
+
+.PHONY: check-node-lint
+check-node-lint: ## 运行前端 lint（TypeScript 类型检查 + oxlint）
+	@echo "[Check] -> 运行前端 lint (类型检查 + oxlint)..."
+	pnpm --dir $(FRONTEND_DIR) run lint
 
 .PHONY: check-node-knip
 check-node-knip: ## 检测前端未使用的依赖 (knip)
@@ -471,13 +461,13 @@ cover-go-cobertura: cover-go ## Coveralls 的 golang parser 会把包前缀压�
 .PHONY: cover-node
 cover-node: ## 前端覆盖率（Vitest v8）→ frontend/coverage/lcov.info
 	@echo "[Coverage] 前端覆盖率 → $(NODE_COVER_LCOV)"
-	cd $(NODE_DIR) && $(NODE_VITEST_ENV) pnpm exec vitest run --coverage
+	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --coverage
 
 .PHONY: junit-node
 junit-node: ## 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝对路径避开 vitest root 的相对路径歧义
 	@echo "[Coverage] 前端 JUnit → $(NODE_JUNIT_XML)"
 	@mkdir -p $(NODE_COVER_DIR)
-	cd $(NODE_DIR) && $(NODE_VITEST_ENV) pnpm exec vitest run --reporter=junit --outputFile=$(CURDIR)/$(NODE_JUNIT_XML)
+	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --reporter=junit --outputFile=$(CURDIR)/$(NODE_JUNIT_XML)
 
 #####################
 ## 同步 相关
@@ -486,7 +476,7 @@ junit-node: ## 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝�
 .PHONY: fetch-scripts
 fetch-scripts: ## 同步 CI 模板脚本（缺失下载，sha256 不同则更新）
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh --with release,wails3
+	sh scripts/ci/fetch-scripts.sh
 
 .PHONY: update-fetch-scripts
 update-fetch-scripts: ## 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）

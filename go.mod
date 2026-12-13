@@ -5,6 +5,7 @@ go 1.27.5
 ignore ./frontend
 
 require (
+	cnb.cool/cnb/sdk/go-cnb v1.29.15
 	github.com/aiwaki/makc v0.4.0
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/denisbrodbeck/machineid v1.0.1
@@ -12,6 +13,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-ole/go-ole v1.3.0
 	github.com/go-vgo/robotgo v1.3.9
+	github.com/google/go-github/v93 v93.0.0
 	github.com/mattn/go-sqlite3 v1.14.54
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/openai/openai-go/v3 v3.111.0
@@ -46,6 +48,7 @@ require (
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
+	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect

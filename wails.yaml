@@ -4,7 +4,7 @@ project:
   name: Kai
   product_name: Kai
   identifier: net.dtapp.kai
-  binary_name: kai
+  binary_name: Kai
   company: DTApp
   description: 常驻系统托盘的翻译工具，支持输入翻译、截图翻译与复制键取词翻译，并内置 OCR。
   copyright: © 2026, liguangchun

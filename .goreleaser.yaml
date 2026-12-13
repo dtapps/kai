@@ -22,12 +22,12 @@
 #           bin/windows-arm64/wake-demo-installer.exe
 #           bin/windows-arm64/wake-demo.msix
 # 升级器载荷在 Wake 工作区，按目标分目录放在 .wails/build/setup 下（build.output 只有安装包）。示例：
-#   linux   .wails/build/setup/linux-amd64/artifacts/kai
-#           .wails/build/setup/linux-arm64/artifacts/kai
-#   darwin  .wails/build/setup/darwin-amd64/artifacts/Kai.app
-#           .wails/build/setup/darwin-arm64/artifacts/Kai.app
-#   windows .wails/build/setup/windows-amd64/artifacts/kai.exe
-#           .wails/build/setup/windows-arm64/artifacts/kai.exe
+#   linux   .wails/build/setup/linux-amd64/artifacts/wake-demo
+#           .wails/build/setup/linux-arm64/artifacts/wake-demo
+#   darwin  .wails/build/setup/darwin-amd64/artifacts/wake-demo.app
+#           .wails/build/setup/darwin-arm64/artifacts/wake-demo.app
+#   windows .wails/build/setup/windows-amd64/artifacts/wake-demo.exe
+#           .wails/build/setup/windows-arm64/artifacts/wake-demo.exe
 # 载荷文件名取 wails.yaml 的 binary_name（linux / windows）与 product_name（darwin .app），
 # 可能与 APP_NAME 大小写不同，因此 hook 按目录内容匹配：linux 取无扩展名的文件，
 # darwin 取 *.app 目录，windows 取 *.exe 且排除 *installer*。

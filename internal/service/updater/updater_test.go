@@ -1,4 +1,4 @@
-package main
+package updater
 
 import (
 	"bytes"
@@ -12,20 +12,29 @@ import (
 	"testing"
 	"time"
 
+	"cnb.cool/dtapp/kai/internal/buildinfo"
 	"cnb.cool/dtapp/kai/internal/i18n"
-	"cnb.cool/dtapp/kai/internal/settings"
-	"github.com/wailsapp/wails/v3/pkg/updater"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
+
+// withRepoSource 临时改写构建来源（升级渠道完全由它决定），用例结束自动还原。
+func withRepoSource(t *testing.T, source string) {
+	t.Helper()
+	old := buildinfo.RepoSource
+	buildinfo.RepoSource = source
+	t.Cleanup(func() { buildinfo.RepoSource = old })
+}
 
 func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 	oldLocale := i18n.GetLocale()
 	t.Cleanup(func() { i18n.SetLocale(oldLocale) })
 
 	for _, locale := range []string{"zh-CN", "en-US"} {
-		for _, source := range []string{settings.UpdaterSourceGitHub, settings.UpdaterSourceCNB} {
+		for _, source := range []string{sourceGitHub, sourceCNB} {
 			t.Run(locale+"/"+source, func(t *testing.T) {
 				i18n.SetLocale(locale)
+				withRepoSource(t, source)
 				var requested []string
 				client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 					requested = append(requested, req.URL.String())
@@ -85,10 +94,9 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 					repo:               "dtapps/kai",
 					assetMatcher:       testAssetMatcher,
 					installedBuildTime: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339),
-					source:             func() string { return source },
 				}
 
-				rel, err := m.Check(context.Background(), updater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
+				rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -105,7 +113,7 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 
 				expectedHost := "api.github.com"
 				otherHost := "cnb.cool"
-				if source == settings.UpdaterSourceCNB {
+				if source == sourceCNB {
 					expectedHost, otherHost = "api.cnb.cool", "github.com"
 				}
 				if len(requested) == 0 || !strings.Contains(requested[0], expectedHost) {
@@ -125,15 +133,16 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 	}
 }
 
-func TestMirrorProviderCNBWithoutTokenMakesNoRequest(t *testing.T) {
+func TestMirrorProviderCNBWithoutTokenReportsUnavailable(t *testing.T) {
+	withRepoSource(t, sourceCNB)
 	var requested bool
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		requested = true
 		return nil, io.ErrUnexpectedEOF
 	})}
-	m := &mirrorProvider{checkClient: client, client: client, repo: "dtapps/kai", source: func() string { return settings.UpdaterSourceCNB }}
-	if _, err := m.Check(context.Background(), updater.CheckRequest{}); err != nil {
-		t.Fatal(err)
+	m := &mirrorProvider{checkClient: client, client: client, repo: "dtapps/kai"}
+	if _, err := m.Check(context.Background(), wailsupdater.CheckRequest{}); err == nil {
+		t.Fatal("CNB 构建缺 token 时应返回渠道不可用错误")
 	}
 	if requested {
 		t.Fatal("CNB without token must not make a request")
@@ -141,6 +150,7 @@ func TestMirrorProviderCNBWithoutTokenMakesNoRequest(t *testing.T) {
 }
 
 func TestMirrorProviderRejectsCrossSourceRelease(t *testing.T) {
+	withRepoSource(t, sourceCNB)
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Hostname(), "cnb.cool") || strings.Contains(req.URL.Hostname(), "dtapp.net") {
 			return nil, io.ErrUnexpectedEOF
@@ -148,9 +158,9 @@ func TestMirrorProviderRejectsCrossSourceRelease(t *testing.T) {
 		t.Fatalf("unexpected GitHub request to %s", req.URL)
 		return nil, io.ErrUnexpectedEOF
 	})}
-	m := &mirrorProvider{checkClient: client, client: client, repo: "dtapps/kai", source: func() string { return settings.UpdaterSourceCNB }}
-	rel := &updater.Release{
-		Artifact: updater.Artifact{Filename: "updater-test-darwin-arm64.zip"},
+	m := &mirrorProvider{checkClient: client, client: client, repo: "dtapps/kai"}
+	rel := &wailsupdater.Release{
+		Artifact: wailsupdater.Artifact{Filename: "updater-test-darwin-arm64.zip"},
 		Metadata: map[string]any{
 			"github.release.tag": "v2.0.0",
 			"github.asset.url":   "https://github.com/dtapps/kai/releases/download/v2.0.0/updater-test-darwin-arm64.zip",
@@ -172,6 +182,7 @@ func TestMirrorProviderCNBStableDoesNotRequireBuildMetadata(t *testing.T) {
 		{name: "older build", checksum: strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n# build_time=" + now.Add(-2*time.Hour).Format(time.RFC3339) + "\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			withRepoSource(t, sourceCNB)
 			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				if req.URL.Hostname() != "api.cnb.cool" && req.URL.Hostname() != "cnb.cool" {
 					t.Fatalf("CNB stable check crossed source: %s", req.URL)
@@ -197,10 +208,9 @@ func TestMirrorProviderCNBStableDoesNotRequireBuildMetadata(t *testing.T) {
 				assetMatcher:       testAssetMatcher,
 				installedBuildTime: now.Add(-time.Hour).Format(time.RFC3339),
 				installedGitCommit: "same-commit",
-				source:             func() string { return settings.UpdaterSourceCNB },
 			}
 
-			rel, err := m.Check(context.Background(), updater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
+			rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,6 +222,7 @@ func TestMirrorProviderCNBStableDoesNotRequireBuildMetadata(t *testing.T) {
 }
 
 func TestMirrorProviderCNBPrereleaseSkipsDraft(t *testing.T) {
+	withRepoSource(t, sourceCNB)
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var body string
 		switch {
@@ -229,9 +240,8 @@ func TestMirrorProviderCNBPrereleaseSkipsDraft(t *testing.T) {
 		client:       client,
 		cnbToken:     "test-token",
 		assetMatcher: testAssetMatcher,
-		source:       func() string { return settings.UpdaterSourceCNB },
 	}
-	rel, err := m.checkNightlyCNB(context.Background(), updater.CheckRequest{Platform: "darwin", Arch: "arm64"})
+	rel, err := m.checkNightlyCNB(context.Background(), wailsupdater.CheckRequest{Platform: "darwin", Arch: "arm64"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +251,7 @@ func TestMirrorProviderCNBPrereleaseSkipsDraft(t *testing.T) {
 }
 
 func TestMirrorProviderGitHubCheckUsesCheckClient(t *testing.T) {
+	withRepoSource(t, sourceGitHub)
 	downloadCalled := false
 	checkClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, io.ErrUnexpectedEOF
@@ -254,9 +265,8 @@ func TestMirrorProviderGitHubCheckUsesCheckClient(t *testing.T) {
 		client:       downloadClient,
 		repo:         "dtapps/kai",
 		assetMatcher: testAssetMatcher,
-		source:       func() string { return settings.UpdaterSourceGitHub },
 	}
-	if _, err := m.Check(context.Background(), updater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"}); err == nil {
+	if _, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"}); err == nil {
 		t.Fatal("Check should return the check client's error")
 	}
 	if downloadCalled {
@@ -265,6 +275,7 @@ func TestMirrorProviderGitHubCheckUsesCheckClient(t *testing.T) {
 }
 
 func TestMirrorProviderChecksumStaysOnConfiguredSource(t *testing.T) {
+	withRepoSource(t, sourceGitHub)
 	var requested []string
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		requested = append(requested, req.URL.String())
@@ -278,10 +289,9 @@ func TestMirrorProviderChecksumStaysOnConfiguredSource(t *testing.T) {
 		checkClient: client,
 		client:      client,
 		repo:        "dtapps/kai",
-		source:      func() string { return settings.UpdaterSourceGitHub },
 	}
-	rel := &updater.Release{
-		Artifact: updater.Artifact{Filename: "updater-test-darwin-arm64.zip"},
+	rel := &wailsupdater.Release{
+		Artifact: wailsupdater.Artifact{Filename: "updater-test-darwin-arm64.zip"},
 		Metadata: map[string]any{
 			"github.release.tag": "v2.0.0",
 			"github.asset.url":   "https://cnb.cool/dtapp/kai/-/releases/download/v2.0.0/updater-test-darwin-arm64.zip",
@@ -313,7 +323,7 @@ func TestIsNewerVersion(t *testing.T) {
 	}
 }
 
-func testAssetMatcher(req updater.CheckRequest, assets []github.ReleaseAsset) int {
+func testAssetMatcher(req wailsupdater.CheckRequest, assets []github.ReleaseAsset) int {
 	for i, asset := range assets {
 		if strings.Contains(asset.Name, req.Platform) && strings.Contains(asset.Name, req.Arch) {
 			return i

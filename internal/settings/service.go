@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -47,8 +46,6 @@ type Settings struct {
 	Proxy ProxyConfig `json:"proxy" mapstructure:"proxy"`
 	// Updater 自动更新配置（仅用户可决策项，token/provider 由代码固定）。
 	Updater UpdaterConfig `json:"updater" mapstructure:"updater"`
-	// UpdaterCNBTokenConfigured CNB 更新 token 是否可用（构建期注入，不持久化）。
-	UpdaterCNBTokenConfigured bool `json:"updater_cnb_token_configured"`
 	// AnalyticsEnabled 匿名使用统计开关（默认关闭，opt-in）。开启后不初始化 PostHog client、不上报任何数据。
 	// 配置文件与前端 UI 共用此字段（Go 读 settings.json，前端经 GetConfig/SaveConfig 读写）。
 	AnalyticsEnabled bool `json:"analytics_enabled" mapstructure:"analytics_enabled"`
@@ -149,8 +146,8 @@ type ProxyConfig struct {
 	Password string `json:"password" mapstructure:"password"`
 }
 
-// UpdaterConfig 自动更新相关配置（仅 Prerelease / CheckIntervalHours / AutoRestart / Source
-// 这类用户可决策项；token / provider / 资源匹配规则由 main.go 代码固定，不在此配置）。
+// UpdaterConfig 自动更新相关配置（仅 Prerelease / CheckIntervalHours / AutoRestart
+// 这类用户可决策项；更新源 / token / provider / 资源匹配规则由 main.go 代码固定，不在此配置）。
 type UpdaterConfig struct {
 	// Prerelease 是否允许检测预发布版（pre-release）更新。
 	// 开启后：检查更新时会把 GitHub 仓库的 pre-release 版本也纳入候选。
@@ -163,29 +160,6 @@ type UpdaterConfig struct {
 	// AutoRestart 更新下载安装完成后是否自动重启应用以应用更新。
 	// 关闭时更新包会停留在「已就绪」状态，用户可经托盘菜单「重启并安装更新」手动生效。
 	AutoRestart bool `json:"auto_restart" mapstructure:"auto_restart"`
-	// Source 指定更新检测源："github" / "cnb"，默认 "github"。
-	// 检测、下载与校验均使用该源，与界面语言无关；CNB 需要内置 token。
-	Source string `json:"source" mapstructure:"source"`
-}
-
-// 更新源取值常量（与 UpdaterConfig.Source 对应）。
-const (
-	// UpdaterSourceGitHub 强制使用官方 GitHub 源。
-	UpdaterSourceGitHub = "github"
-	// UpdaterSourceCNB 强制使用 CNB 镜像源。
-	UpdaterSourceCNB = "cnb"
-)
-
-func (u UpdaterConfig) NormalizedSource(cnbTokenConfigured bool) string {
-	source := strings.ToLower(strings.TrimSpace(u.Source))
-	if source == UpdaterSourceCNB && cnbTokenConfigured {
-		return UpdaterSourceCNB
-	}
-	return UpdaterSourceGitHub
-}
-
-func (u *UpdaterConfig) Normalize(cnbTokenConfigured bool) {
-	u.Source = u.NormalizedSource(cnbTokenConfigured)
 }
 
 // DefaultSettings 返回默认设置指针
@@ -209,7 +183,7 @@ func DefaultSettings() *Settings {
 		Log:     LogConfig{Level: "info", RetentionDays: 30, Compress: true},
 		Proxy:   ProxyConfig{Enabled: false, Protocol: "http", Port: 8080},
 		// 预发布通道默认开启；默认每 6 小时自动检查一次更新（0 表示关闭）。
-		Updater: UpdaterConfig{Prerelease: true, CheckIntervalHours: 6, AutoRestart: true, Source: UpdaterSourceGitHub},
+		Updater: UpdaterConfig{Prerelease: true, CheckIntervalHours: 6, AutoRestart: true},
 		// 匿名统计默认关闭（隐私优先，opt-in）；用户可在设置页主动开启。
 		// dev 构建与未配置 key 时即便开启也不会实际上报。
 		AnalyticsEnabled: false,
@@ -328,7 +302,6 @@ func (s *Service) startWatching() {
 				return
 			}
 			s.cfg.Path = s.filePath
-			s.cfg.Updater.Normalize(s.cfg.UpdaterCNBTokenConfigured)
 
 			if s.onChange != nil {
 				cb := s.onChange
@@ -370,7 +343,6 @@ func (s *Service) writeConfig() error {
 	w.Set("http_log", s.cfg.HttpLog)
 	w.Set("log", s.cfg.Log)
 	w.Set("proxy", s.cfg.Proxy)
-	s.cfg.Updater.Normalize(s.cfg.UpdaterCNBTokenConfigured)
 	w.Set("updater", s.cfg.Updater)
 	w.Set("analytics_enabled", s.cfg.AnalyticsEnabled)
 	w.Set("analytics_installed", s.cfg.AnalyticsInstalled)

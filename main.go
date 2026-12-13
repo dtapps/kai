@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"cnb.cool/dtapp/kai/internal/analytics"
@@ -26,6 +25,7 @@ import (
 	"cnb.cool/dtapp/kai/internal/network"
 	"cnb.cool/dtapp/kai/internal/selection"
 	"cnb.cool/dtapp/kai/internal/service"
+	serviceupdater "cnb.cool/dtapp/kai/internal/service/updater"
 	"cnb.cool/dtapp/kai/internal/settings"
 	"cnb.cool/dtapp/kai/internal/translate"
 	"cnb.cool/dtapp/kai/internal/webview"
@@ -34,7 +34,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"github.com/wailsapp/wails/v3/pkg/updater"
-	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
 
 //go:embed all:frontend/dist
@@ -135,9 +134,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("加载设置失败: %v", err)
 	}
-	settingsService.Get().UpdaterCNBTokenConfigured = strings.TrimSpace(buildinfo.CnbToken) != ""
 	if err := settingsService.Save(); err != nil {
-		log.Fatalf("规范化更新设置失败: %v", err)
+		log.Fatalf("写回设置失败: %v", err)
 	}
 	// 初始化匿名统计（加载设备 ID；是否实际上报由开关 + 构建模式在 Track 时判定）。
 	analytics.Init(dataDir, settingsService)
@@ -495,53 +493,9 @@ func main() {
 	updaterCheckClient := network.BuildHTTPClient(*settingsService.Get())
 	updaterDownloadClient := network.BuildHTTPClient(*settingsService.Get())
 	updaterDownloadClient.Timeout = 0
-	gh, err := newMirrorProvider(github.Config{
-		Repository:    "dtapps/kai",
-		Token:         buildinfo.GithubToken,
-		ChecksumAsset: "SHA256SUMS",
-		// 自定义资源匹配：仅匹配「升级专用文件」（文件名以 updater- 开头）。
-		// 打包/安装文件只用于首次安装，不用于自更新；升级文件统一压缩
-		//（Windows/macOS 为 .zip，Linux 为 .tar.gz），内含单一二进制，
-		// 由 updater 下载、校验（SHA256SUMS）后替换自身。
-		AssetMatcher: func(req updater.CheckRequest, assets []github.ReleaseAsset) int {
-			plat := strings.ToLower(req.Platform)
-			arch := strings.ToLower(req.Arch)
-			slog.Debug(i18n.T("log.updater_matcher_start", "Plat", plat, "Arch", arch, "Count", len(assets)))
-			for i, a := range assets {
-				name := strings.ToLower(a.Name)
-				slog.Debug(i18n.T("log.updater_matcher_check", "Index", i, "Name", a.Name))
-				if !strings.HasPrefix(name, "updater-") {
-					slog.Debug(i18n.T("log.updater_matcher_skip_not_updater"))
-					continue
-				}
-				if strings.HasSuffix(name, ".sig") || strings.HasSuffix(name, ".asc") || strings.HasSuffix(name, ".zsync") {
-					slog.Debug(i18n.T("log.updater_matcher_skip_sig"))
-					continue
-				}
-				if !strings.HasSuffix(name, ".zip") &&
-					!strings.HasSuffix(name, ".tar.gz") &&
-					!strings.HasSuffix(name, ".tgz") {
-					slog.Debug(i18n.T("log.updater_matcher_skip_format"))
-					continue
-				}
-				if plat != "" && !strings.Contains(name, plat) {
-					slog.Debug(i18n.T("log.updater_matcher_skip_plat", "Plat", plat))
-					continue
-				}
-				if arch != "" && !strings.Contains(name, arch) {
-					slog.Debug(i18n.T("log.updater_matcher_skip_arch", "Arch", arch))
-					continue
-				}
-				slog.Debug(i18n.T("log.updater_matcher_hit", "Index", i, "Name", a.Name))
-				return i
-			}
-			slog.Debug(i18n.T("log.updater_matcher_none"))
-			return -1
-		},
-	}, updaterCheckClient, updaterDownloadClient, buildinfo.BuildTime, buildinfo.GitCommit, buildinfo.CnbToken,
-		// 预发布通道与更新源均实时读取设置：保存后下一次检测即生效，无需重启。
-		func() bool { return settingsService.Get().Updater.Prerelease },
-		func() string { return settingsService.Get().Updater.Source })
+	gh, err := serviceupdater.New(updaterCheckClient, updaterDownloadClient,
+		// 预发布通道实时读取设置：保存后下一次检测即生效，无需重启。
+		func() bool { return settingsService.Get().Updater.Prerelease })
 	if err != nil {
 		slog.Error(i18n.T("log.updater_init_failed"), "error", err)
 	} else if err := app.Updater.Init(updater.Config{

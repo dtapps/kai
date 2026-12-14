@@ -59,19 +59,6 @@ func init() {
 	application.RegisterEvent[kevents.ScreenshotRetranslatePayload](kevents.EventScreenshotRetranslate)
 }
 
-// formatBuildTime 将构建注入的 UTC RFC3339 时间（如 2006-01-02T15:04:05Z）
-// 解析为本地时区可读格式（2006-01-02 15:04:05）；解析失败则原样返回，空字符串返回"-"。
-func formatBuildTime(raw string) string {
-	if raw == "" {
-		return "-"
-	}
-	t, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return raw
-	}
-	return t.Local().Format("2006-01-02 15:04:05")
-}
-
 // displayVersion 返回界面展示用的版本号：CI 注入的纯数字版本（如 1.2.3）加上
 // v 前缀，与发布 tag（v1.2.3）及更新窗口的显示口径对齐；非数字版本（如本地
 // dev 构建的 "dev"）原样返回，避免出现 "Kai vdev"。
@@ -158,7 +145,7 @@ func main() {
 			_ = logRotator.Close()
 		}
 	}()
-	slog.Info(i18n.T("log.app_starting", "Version", buildinfo.Version, "BuildTime", formatBuildTime(buildinfo.BuildTime), "GitCommit", buildinfo.GitCommit))
+	slog.Info(i18n.T("log.app_starting", "Version", buildinfo.Version, "GitCommit", buildinfo.GitCommit))
 	slog.Info(i18n.T("log.data_dir", "Dir", dataDir))
 
 	// 前端日志独立落盘到 dataDir/logs/frontend.log（前端 console / JS 错误经此转发）。

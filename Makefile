@@ -32,8 +32,6 @@ NPM_REGISTRY ?= https://registry.npmjs.org
 # 开发服务器端口
 PORT ?= 9247
 
-# 构建时间(UTC)
-BUILD_TIME  ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 # GitHub API Token
 GITHUB_TOKEN ?=
 # CNB API Token
@@ -87,7 +85,7 @@ code-generate: sqlc i18n swift-build ##  代码生成 sqlc i18n swift
 
 dev: ## 运行 Wails 开发模式
 	wails3-wake-cli govar set internal/buildinfo/version.go Version=0.0.0
-	wails3-wake-cli set 'build.ldflags=["-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)", "-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]'
+	wails3-wake-cli set 'build.ldflags=["-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]'
 	$(WAKE_ENV) wails3 dev -port $(PORT)
 
 # ==================== 构建打包 ====================
@@ -135,9 +133,9 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
 # 注入 internal/buildinfo 的构建期变量：wails.yaml 的 build.ldflags 必须是一个字符串列表，
 # 所以这里直接写成 YAML 流式序列，由 wails3-wake-cli 解析后写入。
-# 值里不能带空格（BUILD_TIME 是 RFC3339 无空格，token / 版本号也不含）。
+# 值里不能带空格（token / 版本号均不含空格）。
 BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
-WAILS3_LDFLAGS ?= ["-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)", "-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]
+WAILS3_LDFLAGS ?= ["-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)"]
 
 GORELEASER_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=

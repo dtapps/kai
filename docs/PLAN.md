@@ -212,7 +212,6 @@ kai/
 ```go
 var (
     Version   = "dev"      // 版本号
-    BuildTime = "unknown"  // 打包时间
     GitCommit = ""         // 提交短哈希
     Dev       = "true"     // 开发模式：~/.kai.dev
 )

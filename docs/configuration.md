@@ -160,7 +160,6 @@ CREATE TABLE engines (
 | Go 变量            | Makefile / 环境变量  | 说明                                        |
 |--------------------|----------------------|---------------------------------------------|
 | `Version`          | `VERSION`            | 版本号；默认 `git describe --tags --always` |
-| `BuildTime`        | `BUILD_TIME`         | UTC RFC3339；默认当前时间                   |
 | `GitCommit`        | `GIT_COMMIT`         | 提交短哈希                                  |
 | `Dev`              | `DEV`                | `true` → `~/.kai.dev`；`false` → `~/.kai`   |
 | `GithubToken`      | `GITHUB_TOKEN`       | 更新器 GitHub 只读 token                    |

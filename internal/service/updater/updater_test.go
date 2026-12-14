@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	cnbapi "cnb.cool/cnb/sdk/go-cnb/cnb/types/api"
 	"cnb.cool/dtapp/kai/internal/buildinfo"
 	"cnb.cool/dtapp/kai/internal/i18n"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
@@ -62,10 +63,11 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 								return
 							}
 							writeGitHubRelease(t, w)
+						case strings.HasSuffix(r.URL.Path, "/releases"):
+							// CNB / GitHub 的 releases 列表接口：返回单个 v2.0.0 稳定版。
+							_, _ = io.WriteString(w, `[{"tag_name":"v2.0.0","name":"2.0.0","published_at":"2026-11-01T10:00:00Z"}]`)
 						case strings.Contains(r.URL.Path, "/releases/tags/"):
 							writeCNBRelease(t, w)
-						case strings.HasSuffix(r.URL.Path, "/releases"):
-							_, _ = io.WriteString(w, "[]")
 						case strings.HasSuffix(r.URL.Path, "/releases/assets/1"), strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
 							writeChecksum(t, w)
 						case strings.Contains(r.URL.Path, "releases/download"):
@@ -87,13 +89,12 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 					return http.DefaultTransport.RoundTrip(proxied)
 				})}
 				m := &mirrorProvider{
-					checkClient:        client,
-					client:             client,
-					cnbToken:           "test-token",
-					githubToken:        "test-token",
-					repo:               "dtapps/kai",
-					assetMatcher:       testAssetMatcher,
-					installedBuildTime: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339),
+					checkClient:  client,
+					client:       client,
+					cnbToken:     "test-token",
+					githubToken:  "test-token",
+					repo:         "dtapps/kai",
+					assetMatcher: testAssetMatcher,
 				}
 
 				rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
@@ -171,82 +172,67 @@ func TestMirrorProviderRejectsCrossSourceRelease(t *testing.T) {
 	}
 }
 
-func TestMirrorProviderCNBStableDoesNotRequireBuildMetadata(t *testing.T) {
-	now := time.Now().UTC()
-	for _, tt := range []struct {
-		name     string
-		checksum string
-	}{
-		{name: "missing metadata", checksum: strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n"},
-		{name: "same commit", checksum: strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n# git_commit=same-commit\n"},
-		{name: "older build", checksum: strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n# build_time=" + now.Add(-2*time.Hour).Format(time.RFC3339) + "\n"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			withRepoSource(t, sourceCNB)
-			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				if req.URL.Hostname() != "api.cnb.cool" && req.URL.Hostname() != "cnb.cool" {
-					t.Fatalf("CNB stable check crossed source: %s", req.URL)
-				}
-				body := tt.checksum
-				if strings.HasSuffix(req.URL.Path, "/releases/latest") {
-					body = `{"tag_name":"v2.0.0","name":"2.0.0","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}`
-				} else if !strings.HasSuffix(req.URL.Path, "/SHA256SUMS") {
-					t.Fatalf("unexpected request: %s", req.URL)
-				}
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     make(http.Header),
-					Body:       io.NopCloser(strings.NewReader(body)),
-					Request:    req,
-				}, nil
-			})}
-			m := &mirrorProvider{
-				checkClient:        client,
-				client:             client,
-				repo:               "dtapps/kai",
-				cnbToken:           "test-token",
-				assetMatcher:       testAssetMatcher,
-				installedBuildTime: now.Add(-time.Hour).Format(time.RFC3339),
-				installedGitCommit: "same-commit",
-			}
-
-			rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rel == nil || rel.Version != "2.0.0" || rel.Channel != "stable" {
-				t.Fatalf("Release = %+v, want stable 2.0.0", rel)
-			}
-		})
-	}
-}
-
-func TestMirrorProviderCNBPrereleaseSkipsDraft(t *testing.T) {
+func TestMirrorProviderCNBStableDetection(t *testing.T) {
 	withRepoSource(t, sourceCNB)
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		var body string
+		if req.URL.Hostname() != "api.cnb.cool" && req.URL.Hostname() != "cnb.cool" {
+			t.Fatalf("CNB stable check crossed source: %s", req.URL)
+		}
+		body := strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n"
 		switch {
+		case strings.Contains(req.URL.Path, "/releases/tags/") || strings.HasSuffix(req.URL.Path, "/releases/latest"):
+			body = `{"tag_name":"v2.0.0","name":"2.0.0","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}`
 		case strings.HasSuffix(req.URL.Path, "/releases"):
-			body = `[{"tag_name":"v2.0.0-rc.1","prerelease":true,"published_at":"2026-11-29T10:00:00Z"}]`
-		case strings.HasSuffix(req.URL.Path, "/releases/tags/v2.0.0-rc.1"):
-			body = `{"tag_name":"v2.0.0-rc.1","draft":true,"assets":[{"name":"updater-test-darwin-arm64.zip"}]}`
-		default:
+			// CNB 稳定版检测走 ListReleases + 按 tag 拉详情（对齐 certflow）。
+			body = `[{"tag_name":"v2.0.0","name":"2.0.0","published_at":"2026-11-01T10:00:00Z"}]`
+		case !strings.HasSuffix(req.URL.Path, "/SHA256SUMS"):
 			t.Fatalf("unexpected request: %s", req.URL)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    req,
+		}, nil
 	})}
 	m := &mirrorProvider{
 		checkClient:  client,
 		client:       client,
+		repo:         "dtapps/kai",
 		cnbToken:     "test-token",
 		assetMatcher: testAssetMatcher,
 	}
-	rel, err := m.checkNightlyCNB(context.Background(), wailsupdater.CheckRequest{Platform: "darwin", Arch: "arm64"})
+
+	rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel != nil {
-		t.Fatalf("Draft release = %+v, want nil", rel)
+	if rel == nil || rel.Version != "2.0.0" || rel.Channel != "stable" {
+		t.Fatalf("Release = %+v, want stable 2.0.0", rel)
+	}
+}
+
+func TestPickNewestCNBRelease(t *testing.T) {
+	rels := []*cnbapi.Release{
+		{TagName: "v1.0.0"},
+		{TagName: "v2.0.0-rc.1", Prerelease: true},
+		{TagName: "v2.0.0-rc.2", Prerelease: true},
+		{TagName: "v2.0.0", Draft: true},
+		{TagName: "v2.0.0-nightly.20261214", Prerelease: true},
+	}
+	// 稳定通道：排除预发布与草稿，v1.0.0 不高于 v1.0.0 → 无更新。
+	if rel, ok := pickNewestCNBRelease(rels, "v1.0.0", false); ok {
+		t.Fatalf("stable channel picked %+v, want none", rel)
+	}
+	// 预发布通道：取 semver 最高的候选（semver 规则下 rc.2 > rc.1 > nightly）。
+	rel, ok := pickNewestCNBRelease(rels, "v1.0.0", true)
+	if !ok || rel.TagName != "v2.0.0-rc.2" {
+		t.Fatalf("prerelease channel picked %+v, want v2.0.0-rc.2", rel)
+	}
+	// 草稿不参与候选。
+	rels = append(rels, &cnbapi.Release{TagName: "v3.0.0", Draft: true})
+	if rel, ok := pickNewestCNBRelease(rels, "v1.0.0", true); !ok || rel.TagName != "v2.0.0-rc.2" {
+		t.Fatalf("draft leaked: %+v", rel)
 	}
 }
 
@@ -297,29 +283,11 @@ func TestMirrorProviderChecksumStaysOnConfiguredSource(t *testing.T) {
 			"github.asset.url":   "https://cnb.cool/dtapp/kai/-/releases/download/v2.0.0/updater-test-darwin-arm64.zip",
 		},
 	}
-	if _, _, _, ok := m.fetchChecksumViaMirror(context.Background(), rel, "SHA256SUMS"); !ok {
+	if _, ok := m.fetchChecksumViaMirror(context.Background(), rel, "SHA256SUMS"); !ok {
 		t.Fatal("GitHub checksum should be fetched from GitHub")
 	}
 	if len(requested) != 1 {
 		t.Fatalf("Requests = %v, want one GitHub checksum request", requested)
-	}
-}
-
-func TestIsNewerVersion(t *testing.T) {
-	for _, tt := range []struct {
-		remote, current string
-		want            bool
-	}{
-		{remote: "v2.0.0", current: "1.9.9", want: true},
-		{remote: "1.10.0", current: "1.9.0", want: true},
-		{remote: "1.0.1", current: "1.0.0", want: true},
-		{remote: "v1.0.0", current: "1.0.0"},
-		{remote: "v0.9.9", current: "1.0.0"},
-		{remote: "nightly", current: "1.0.0"},
-	} {
-		if got := isNewerVersion(tt.remote, tt.current); got != tt.want {
-			t.Errorf("isNewerVersion(%q, %q) = %v, want %v", tt.remote, tt.current, got, tt.want)
-		}
 	}
 }
 
@@ -375,5 +343,5 @@ func writeCNBRelease(t *testing.T, w http.ResponseWriter) {
 
 func writeChecksum(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
-	_, _ = io.WriteString(w, strings.Repeat("0", 64)+"  updater-test-darwin-arm64.zip\n# build_time="+time.Now().UTC().Add(-30*time.Minute).Format(time.RFC3339)+"\n")
+	_, _ = io.WriteString(w, strings.Repeat("0", 64)+"  updater-test-darwin-arm64.zip\n")
 }

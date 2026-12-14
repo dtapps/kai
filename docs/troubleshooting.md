@@ -149,7 +149,6 @@ grep -n '"deepl"\|"openai"\|"baidu"' -A30 internal/engine/engine.go
 
 - 预发布 Release 的 `SHA256SUMS` 必须包含 `# build_time=` 与 `# git_commit=` 注释；缺少时无法可靠判断是否需要更新。
 - 确认设置页或托盘的「预发布版」已勾选。
-- 开发构建没有有效 `BuildTime` 时会跳过预发布比较。
 
 ### 6.3 下载完成但更新失败
 

@@ -83,7 +83,7 @@ linters:
       # ldflags 注入的变量，运行时使用
       - linters: [unused]
         path: 'main\.go$'
-        text: 'buildTime|gitCommit'
+        text: 'gitCommit'
       # wrapper 层把 Go error 转为 result.Error 返回给前端，不传播 error
       - linters: [nilerr]
         path: 'cert_service\.go$'

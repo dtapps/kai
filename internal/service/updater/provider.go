@@ -19,7 +19,7 @@ const (
 )
 
 // New 按构建来源（RepoSource）选择更新源的 Provider。
-// 构建期信息（Token / 构建时间 / Git 提交）统一从 buildinfo 读取，调用方只需提供 HTTP 客户端与通道开关。
+// 构建期信息（Token）统一从 buildinfo 读取，调用方只需提供 HTTP 客户端与通道开关。
 // prerelease 为预发布通道开关的实时读取函数（读设置项 updater.prerelease），
 // 每次检测时求值，使设置切换无需重启；不能用启动时的快照值。
 func New(checkClient, downloadClient *http.Client, prerelease func() bool) (wailsupdater.Provider, error) {
@@ -28,7 +28,7 @@ func New(checkClient, downloadClient *http.Client, prerelease func() bool) (wail
 		Token:         buildinfo.GithubToken,
 		ChecksumAsset: checksumAsset,
 		AssetMatcher:  matchUpdaterAsset,
-	}, checkClient, downloadClient, buildinfo.BuildTime, buildinfo.GitCommit, buildinfo.CnbToken, prerelease)
+	}, checkClient, downloadClient, buildinfo.CnbToken, prerelease)
 }
 
 // matchUpdaterAsset 自定义资源匹配：仅匹配升级器载荷（文件名以 updater- 开头）。

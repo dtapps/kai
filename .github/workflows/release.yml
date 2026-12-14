@@ -209,6 +209,16 @@ jobs:
           restore-keys: |
             pnpm-
 
+      # 缓存 Wake 工作区（.wails）：generated 绑定、build 产物与索引，跨构建复用可省交叉打包时间。
+      # key 绑定 wails.yaml / go.sum / 前端锁文件，任一变化就换新缓存，避免命中旧产物。
+      - name: 缓存 Wake 工作区
+        uses: actions/cache@v6
+        with:
+          path: .wails
+          key: wails-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            wails-
+
       - name: 下载 Go 依赖
         run: go mod download
 

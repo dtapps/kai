@@ -181,7 +181,16 @@ func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckReques
 	if err != nil {
 		return nil, err
 	}
-	return provider.Check(ctx, req)
+	rel, err := provider.Check(ctx, req)
+	if err != nil {
+		if isUnauthorized(err) {
+			// GitHub Token 无效或过期时，官方 provider 只回 "github: api 401: ..."（原始响应体），
+			// 这里换成可读原因，与 CNB 渠道保持一致。
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
+		}
+		return nil, err
+	}
+	return rel, nil
 }
 
 func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.CheckRequest) (*wailsupdater.Release, error) {
@@ -194,8 +203,13 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 		if resp == nil {
 			return nil, err
 		}
-		if resp.StatusCode == http.StatusNotFound {
+		switch resp.StatusCode {
+		case http.StatusNotFound:
 			return nil, nil
+		case http.StatusUnauthorized:
+			// 401 基本都是构建期注入的 CNB Token 无效或已过期（如误用了流水线临时令牌），
+			// 单独给出可读原因，不把 SDK 原始错误（含 URL / traceid）直接丢给用户。
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_unauthorized"))
 		}
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
@@ -335,6 +349,10 @@ func (m *mirrorProvider) checkNightlyGitHub(ctx context.Context, req wailsupdate
 			// 尚无任何 release，回退稳定版。
 			return nil, nil
 		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			// token 无效或过期：返回可读原因，由 Check 记录告警后回退稳定版检测。
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
+		}
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
 
@@ -382,6 +400,20 @@ func githubAssets(in []*githubsdk.ReleaseAsset) []github.ReleaseAsset {
 		}
 	}
 	return assets
+}
+
+// isUnauthorized 判断错误是否为 GitHub API 鉴权失败（HTTP 401）。
+// Wails 官方 github provider 用裸 HTTP 请求、只拼错误字符串（github: api 401: ...），
+// 取不到结构化状态码；走 go-github SDK 的路径则能从 ErrorResponse 拿到状态码。
+func isUnauthorized(err error) bool {
+	if err == nil {
+		return false
+	}
+	var er *githubsdk.ErrorResponse
+	if errors.As(err, &er) && er.Response != nil {
+		return er.Response.StatusCode == http.StatusUnauthorized
+	}
+	return strings.Contains(err.Error(), "401")
 }
 
 // checkNightlyCNB 通过 CNB 鉴权 API 拉取预发布 Release（CNB 匿名 API 返回 401，

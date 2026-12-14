@@ -224,6 +224,20 @@ jobs:
           WAILS_PUREGO: '1'
         run: wails3 doctor
 
+      # 签名私钥不进仓库（.gitignore 已忽略 signing/ 下的私钥），构建前从 Secrets 还原。
+      # 只还原私钥：公钥 / 证书（windows-cert.crt、linux-public-key.asc）可直接提交。
+      - name: 恢复签名密钥
+        shell: bash
+        env:
+          WINDOWS_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          LINUX_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p signing
+          printf '%s' "$WINDOWS_PFX" | base64 --decode > signing/windows.pfx
+          printf '%s' "$LINUX_KEY" | base64 --decode > signing/linux-private-key.asc
+          chmod 600 signing/windows.pfx signing/linux-private-key.asc
+
       # 打包全部交给 Makefile 的两个目标：
       #   wake-build  -> scripts/sync-wails3-version.sh 把 tag 去掉 v 后写入 wails.yaml 的
       #                  project.version，再 WAILS_EXP_USE_WAKE=1 wails3 build setup 交叉产出全部目标；
@@ -242,6 +256,9 @@ jobs:
           # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
           POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
           POSTHOG_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
+          # 签名密码：wails.yaml 的 signing.credential 按变量名读取
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          LINUX_SIGNING_PASSPHRASE: ${{ secrets.LINUX_SIGNING_PASSPHRASE }}
         run: make goreleaser-release
 
       # goreleaser 已按 checksum.extra_files 生成 dist/SHA256SUMS；release/ 才是发布目录，这里搬进来。

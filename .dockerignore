@@ -31,4 +31,7 @@ frontend/test-results.json
 AGENTS.md
 
 # Wails3
-.wails
+.wails/
+
+# 签名
+signing/

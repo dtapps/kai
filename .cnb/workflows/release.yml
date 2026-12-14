@@ -92,6 +92,9 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
     # 匿名使用统计（PostHog）密钥：POSTHOG_TOKEN / POSTHOG_PROJECT_ID
     - https://cnb.cool/dtapp/envs/-/blob/main/posthog.yml
+    # 代码签名密钥（Base64）：WINDOWS_SIGNING_PFX / WINDOWS_SIGNING_PASSWORD /
+    # LINUX_SIGNING_KEY / LINUX_SIGNING_PASSPHRASE，与 GitHub Secrets 同名
+    - https://cnb.cool/dtapp/envs/-/blob/main/wails3-wake-signing.yml
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
     # 构建期变量由 make wake-build 写入 wails.yaml 的 build.ldflags；token 由 imports 的 kai.yml 提供。
@@ -117,6 +120,16 @@
         git checkout -- scripts/ci
         make fetch-scripts
 
+    # 签名私钥不进仓库（.gitignore 已忽略 signing/ 下的私钥），构建前从环境变量还原。
+    # 只还原私钥：公钥 / 证书（windows-cert.crt、linux-public-key.asc）可直接提交。
+    - name: 恢复签名密钥
+      script: |
+        set -eu
+        mkdir -p signing
+        printf '%s' "${WINDOWS_SIGNING_PFX}" | base64 --decode > signing/windows.pfx
+        printf '%s' "${LINUX_SIGNING_KEY}" | base64 --decode > signing/linux-private-key.asc
+        chmod 600 signing/windows.pfx signing/linux-private-key.asc
+
     # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
     # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
     # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里，GitHub 与 CNB 共用同一份。
@@ -139,12 +152,12 @@
         WAILS_PUREGO: '1'
         VERSION: ${INTERIOR_VERSION}
         REPO_SOURCE: cnb
-        CNB_TOKEN: ${UPDATE_TOKEN}
+        # CNB_TOKEN: ${UPDATE_TOKEN}
         # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
         # POSTHOG_TOKEN: ${POSTHOG_TOKEN}
         # POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID}
       script: |
-        make goreleaser-release
+        make goreleaser-release CNB_TOKEN="${UPDATE_TOKEN}"
 
     - name: 复制 goreleaser 的 SHA256SUMS
       script: |

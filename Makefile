@@ -40,6 +40,9 @@ CNB_TOKEN   ?=
 POSTHOG_PROJECT_ID   ?=
 # PostHog Project token
 POSTHOG_TOKEN   ?=
+# Signing
+LINUX_SIGNING_PASSPHRASE ?=
+WINDOWS_SIGNING_PASSWORD ?=
 
 # 默认目标
 help: ## 显示帮助信息
@@ -104,6 +107,12 @@ WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
 # wails.yaml 里包含全部发布目标的 profile（向导生成的 setup 可直接用）。
 WAKE_PROFILE ?= setup
 
+# 当前主机目标，由 go env 推导；可用 WAKE_HOST_TARGET=darwin/amd64 覆盖。
+WAKE_HOST_TARGET ?= $(shell go env GOOS)/$(shell go env GOARCH)
+
+# 本机打包格式：macOS 默认出 dmg；其他平台留空则只出可执行文件/应用包。
+WAKE_HOST_FORMATS ?= $(if $(filter darwin,$(shell go env GOOS)),dmg)
+
 # 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
 WAKE_OUTPUT ?= bin
 
@@ -142,7 +151,19 @@ GORELEASER_EXTRA_ARGS ?=
 
 # ===== 打包目标 =====
 
-.PHONY: wake-build goreleaser-release goreleaser-snapshot
+.PHONY: wake-build wake-build-local wake-check wake-plan goreleaser-release goreleaser-snapshot
+
+# 检测 wails.yaml 与当前主机构建计划，不写任何文件。
+wake-check: ## 校验 wails.yaml 并预览当前主机目标构建计划
+	$(WAKE_ENV) wails3 config check
+	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan
+
+wake-plan: ## 只预览当前主机目标的构建计划（--plan，不改文件）
+	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan
+
+# 只打包当前系统与架构，避开 setup profile 中其他平台的签名凭据校验。
+wake-build-local: ## 打包当前主机目标（darwin/arm64 出 dmg），产物在 bin/
+	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS))
 
 # 1) 用 wails3-wake-cli 把版本写进 internal/buildinfo/version.go（wails.yaml 用 version_file / version_symbol 读取）；
 # 2) 用 wails3-wake-cli 把 WAILS3_LDFLAGS 写进 build.ldflags（保留注释与顺序）；

@@ -38,6 +38,7 @@ darwin:
   build_number: 1
   signing:
     identity: '-'
+  assets_car: assets/Assets.car
 linux:
   icon: assets/appicon.png
   product_name: Kai

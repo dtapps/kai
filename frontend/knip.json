@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/windows/*/main.ts",
-    "src/components/TitleBar.svelte",
     "src/**/*.test.ts",
     "scripts/*.mjs"
   ],

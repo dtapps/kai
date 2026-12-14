@@ -369,69 +369,7 @@ body {
     border: 1px solid var(--app-border);
   }
 
-  /* ---------- 标题栏 ---------- */
-  .u-titlebar {
-    background: var(--app-bg);
-    border-bottom: 1px solid var(--app-border);
-  }
-
-  .u-traffic {
-    height: 0.75rem;
-    width: 0.75rem;
-    border-radius: 9999px;
-    cursor: pointer;
-    transition:
-      background-color 0.15s ease,
-      opacity 0.15s ease;
-    opacity: 0.55;
-  }
-
-  /* macOS 红绿灯：默认半透明，悬停三个按钮或全部时显示完整彩色 + 指针 */
-  .u-no-drag:hover .u-traffic {
-    opacity: 1;
-  }
-
-  .u-traffic--close {
-    background: var(--app-danger);
-  }
-
-  .u-traffic--min {
-    background: var(--app-warn);
-  }
-
-  .u-traffic--max {
-    background: var(--app-ok);
-  }
-
-  .u-winbtn {
-    display: flex;
-    height: 1.25rem;
-    width: 1.5rem;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.7rem;
-    line-height: 1;
-    color: var(--app-muted);
-    cursor: pointer;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
-  }
-
-  .u-winbtn:hover {
-    background: var(--app-card);
-  }
-
-  .u-winbtn--close:hover {
-    background: var(--app-danger);
-    color: #fff;
-  }
-
   /* ---------- 拖拽区 ---------- */
-  .u-drag {
-    -webkit-app-region: drag;
-  }
-
   .u-no-drag {
     -webkit-app-region: no-drag;
   }

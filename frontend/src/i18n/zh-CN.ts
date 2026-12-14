@@ -23,12 +23,6 @@ export const zh = {
     expand: '展开',
     collapse: '收起',
   },
-  titlebar: {
-    minimize: '最小化',
-    maximize: '最大化',
-    close: '关闭',
-    settings: '设置',
-  },
   common: {
     cancel: '取消',
     confirm: '确认',
@@ -350,7 +344,6 @@ export const zh = {
     inputLogReadSizeFailed: '[输入翻译] 读取窗口尺寸失败',
     uncaughtError: '未捕获错误: ',
     unhandledRejection: '未处理的 Promise 拒绝: ',
-    titleBarIsMac: '[标题栏] isMac =',
     shortcutsTabIsMac: '[快捷键页] isMac =',
   },
   engine: {

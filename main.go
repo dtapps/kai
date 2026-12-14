@@ -93,11 +93,11 @@ func resolveIsDark(theme string, app *application.App) bool {
 	return theme == string(model.ThemeDark)
 }
 
-func applyWindowTheme(theme string, app *application.App) {
-	dark := resolveIsDark(theme, app)
-	setWindowTheme(settingsWindow, dark)
-	setWindowTheme(translateWindow, dark)
-	setWindowTheme(screenshotWindow, dark)
+func applyWindowTheme(theme string) {
+	mode := model.Theme(theme)
+	setWindowTheme(settingsWindow, mode)
+	setWindowTheme(translateWindow, mode)
+	setWindowTheme(screenshotWindow, mode)
 }
 
 func main() {
@@ -349,12 +349,27 @@ func main() {
 		}()
 	})
 
+	// 窗口初始外观：
+	// - macOS：auto 用 DefaultAppearance（不设显式外观，由 AppKit 跟随系统，避免
+	//   系统主题变更通知与 AppleInterfaceStyle 更新时序差导致标题栏颜色错位）；
+	//   light/dark 用固定外观。
+	// - Windows：auto 仍按当前系统外观落一个初值，后续由我们的主题事件按注册表
+	//   实时更新（若用 SystemDefault，Wails 会常驻监听系统主题，用户再手动选
+	//   light/dark 后会被系统值覆盖）。
+	themeMode := model.Theme(settingsService.Get().Theme)
 	startupDark := resolveIsDark(settingsService.Get().Theme, app)
-	macAppearance := application.NSAppearanceNameAqua
+	macAppearance := application.DefaultAppearance
 	winTheme := application.Light
-	if startupDark {
+	switch themeMode {
+	case model.ThemeLight:
+		macAppearance = application.NSAppearanceNameAqua
+	case model.ThemeDark:
 		macAppearance = application.NSAppearanceNameDarkAqua
 		winTheme = application.Dark
+	default:
+		if startupDark {
+			winTheme = application.Dark
+		}
 	}
 
 	// 主窗口（设置页作为主界面，启动即显示）
@@ -457,7 +472,7 @@ func main() {
 	})
 	app.Event.On(kevents.EventThemeChanged, func(e *application.CustomEvent) {
 		if payload, ok := e.Data.(kevents.ThemeChangedPayload); ok {
-			applyWindowTheme(payload.Mode, app)
+			applyWindowTheme(payload.Mode)
 		}
 	})
 	registerTray(app, hm, configSvc, settingsService)
@@ -567,15 +582,16 @@ func main() {
 
 	// 系统主题变更（Wails3 官方 events.Common.ThemeChanged，跨平台由原生实现）。
 	// 官方文档要求用 app.Event.OnApplicationEvent 监听系统级事件（非普通 Event.On）。
-	// 回调里用可信的 application.Env.IsDarkMode() 派生真实外观，通过统一的
-	// EventThemeChanged 转发出去（webview 内 matchMedia 在 macOS 不可靠）。
+	// 回调里用 systemIsDark 读平台原生当前外观（macOS 读 NSApp.effectiveAppearance，
+	// 避免 NSUserDefaults 在通知到达瞬间未刷新读到旧值；Windows 读注册表），
+	// 再通过统一的 EventThemeChanged 转发出去（webview 内 matchMedia 在 macOS 不可靠）。
 	// payload 同时带用户配置模式 mode 与系统真实外观 theme，前端一个事件即可处理 auto 跟随。
 	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(event *application.ApplicationEvent) {
 		if configSvc.Theme() == string(model.ThemeAuto) {
 			tray.SetIcon(selectTrayIcon(app))
 		}
 		sysTheme := model.ThemeLight
-		if app != nil && app.Env.IsDarkMode() {
+		if systemIsDark(app) {
 			sysTheme = model.ThemeDark
 		}
 		app.Event.Emit(kevents.EventThemeChanged, kevents.ThemeChangedPayload{

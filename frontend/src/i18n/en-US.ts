@@ -26,12 +26,6 @@ export const en: Dict = {
     expand: 'Expand',
     collapse: 'Collapse',
   },
-  titlebar: {
-    minimize: 'Minimize',
-    maximize: 'Maximize',
-    close: 'Close',
-    settings: 'Settings',
-  },
   common: {
     cancel: 'Cancel',
     confirm: 'Confirm',
@@ -361,7 +355,6 @@ export const en: Dict = {
     inputLogReadSizeFailed: '[input] failed to read window size',
     uncaughtError: 'Uncaught Error: ',
     unhandledRejection: 'Unhandled Rejection: ',
-    titleBarIsMac: '[TitleBar] isMac =',
     shortcutsTabIsMac: '[ShortcutsTab] isMac =',
   },
   engine: {

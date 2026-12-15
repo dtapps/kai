@@ -436,6 +436,10 @@ GO_COVER_SCAN = ./internal/...
 GO_COVER_EXCLUDE =
 # 关闭 vet 检查，加快测试与覆盖率统计速度
 GO_COVER_TEST_FLAGS = -vet=off
+# 覆盖率专用环境变量（与 LINT_ENV 独立）
+GO_COVER_ENV = CGO_ENABLED=0
+# 覆盖率专用 Go Build Tags（与 LINT_TAGS 独立）
+GO_COVER_TAGS = purego
 
 # 前端目录与产物（相对仓库根）
 NODE_DIR = $(FRONTEND_DIR)
@@ -456,19 +460,19 @@ NODE_VITEST_ENV = VITEST_TEST_INCLUDE="$(NODE_TEST_SCAN)" VITEST_COVER_INCLUDE="
 # 避免任何 make 目标都触发一次包扫描；grep 参数由排除列表生成，加目录不用改命令。
 # 排除列表为空时 grep 会因缺 pattern 报错，用 '^$$'（只匹配空行，实际不会过滤任何包）兜底。
 GO_COVER_EXCLUDE_ARGS = $(if $(strip $(GO_COVER_EXCLUDE)),$(foreach d,$(GO_COVER_EXCLUDE),-e '$(d)'),-e '^$$')
-GO_COVER_PKGS = $$(go list $(GO_COVER_SCAN) | grep -v $(GO_COVER_EXCLUDE_ARGS) | paste -sd, -)
+GO_COVER_PKGS = $$($(GO_COVER_ENV) go list -tags=$(GO_COVER_TAGS) $(GO_COVER_SCAN) | grep -v $(GO_COVER_EXCLUDE_ARGS) | paste -sd, -)
 GO_COVER_ARGS = $(GO_COVER_TEST_FLAGS) -coverpkg=$(GO_COVER_PKGS) -coverprofile=coverage.out $(GO_COVER_SCAN)
 
 .PHONY: cover-go
 cover-go: ## Go 覆盖率（golang 格式）→ coverage.out；CNB 的 testing:coverage 与 Codecov 都读这份
 	@echo "[Coverage] Go 测试覆盖率 → coverage.out"
-	go test $(GO_COVER_ARGS)
+	$(GO_COVER_ENV) go test -tags=$(GO_COVER_TAGS) $(GO_COVER_ARGS)
 	go tool cover -func=coverage.out
 
 .PHONY: junit-go
 junit-go: ## Go 覆盖率 + JUnit（Codecov Test Analytics 用），依赖 CI 镜像预装的 gotestsum
 	@echo "[Coverage] Go 测试 → coverage.out + go-test-report.xml"
-	gotestsum --junitfile go-test-report.xml -- $(GO_COVER_ARGS)
+	$(GO_COVER_ENV) gotestsum --junitfile go-test-report.xml -- -tags=$(GO_COVER_TAGS) $(GO_COVER_ARGS)
 	go tool cover -func=coverage.out
 
 # gocover-cobertura 由统一 CI 镜像预装；-strict 让「包/模块信息缺失被静默跳过」直接失败。

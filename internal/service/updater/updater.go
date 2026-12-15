@@ -129,6 +129,7 @@ func (m *mirrorProvider) preReleaseEnabled() bool {
 // 预发布开关控制其是否参与候选），不依赖 SHA256SUMS 注释行等构建元数据。
 func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckRequest) (*wailsupdater.Release, error) {
 	source := m.selectedSource()
+	slog.Info(i18n.T("log.updater_source_selected", "RepoSource", buildinfo.RepoSource, "Source", source))
 	if source == sourceCNB && m.cnbToken == "" {
 		// 渠道不可用：返回错误交给 updater 框架（StateError + EventError），
 		// 由升级窗口展示「不可用」文案，不做 panic / 退出，避免 CNB 构建缺 token 时应用异常。

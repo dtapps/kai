@@ -167,6 +167,7 @@
   "log.updater_restart_failed": "重启以安装更新失败",
   "log.updater_source_download": "下载更新包: 源={{.Source}} 地址={{.URL}}",
   "log.updater_source_failed": "更新源失败，尝试下一个: 源={{.Source}} 错误={{.Error}}",
+  "log.updater_source_selected": "更新源已选定：构建来源 RepoSource={{.RepoSource}}，本次检测与下载使用 {{.Source}} 源",
   "log.updater_window_ready": "更新窗口已就绪（收到 window:ready）",
   "log.vision_ocr_call": "[视觉OCR] 调用 Vision 识别",
   "log.vision_ocr_done": "[视觉OCR] Vision 识别完成",

@@ -321,6 +321,7 @@
   "log.updater_restart_failed": "Failed to restart and apply update",
   "log.updater_source_download": "Downloading update artifact: source={{.Source}} url={{.URL}}",
   "log.updater_source_failed": "Update source failed, trying next: source={{.Source}} error={{.Error}}",
+  "log.updater_source_selected": "Update source selected: build RepoSource={{.RepoSource}}, check and download will use {{.Source}}",
   "log.updater_window_ready": "Update window ready (window:ready received)",
   "log.vision_ocr_call": "[vision-ocr] invoking Vision recognition",
   "log.vision_ocr_done": "[vision-ocr] Vision recognition done",

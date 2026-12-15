@@ -277,9 +277,7 @@ func main() {
 				slog.Info(i18n.T("log.single_instance_second_launch"))
 				// Kai 是 Accessory app（无主窗口常驻，仅托盘），第二次启动时把
 				// 已有实例的设置窗口唤到前台（与托盘菜单行为一致）。主线程安全地走 Show/Focus。
-				if settingsWindow != nil {
-					settingsWindow.Show().Focus()
-				}
+				service.ShowSettingsWindow(app)
 			},
 		},
 	}
@@ -382,8 +380,12 @@ func main() {
 		event.Cancel()
 		settingsWindow.Hide()
 	})
-	// 主窗口启动即显示并居中
+	// 主窗口启动居中；静默开启时创建后立即隐藏，只留托盘常驻。
+	// 不用 Hidden:true 创建（Windows WebView2 竞态，见 ADR-0004），创建后 Hide() 更安全。
 	settingsWindow.Center()
+	if settingsService.Get().SilentStart {
+		settingsWindow.Hide()
+	}
 
 	// 输入翻译窗口
 	translateWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -465,6 +467,10 @@ func main() {
 	registerTray(app, hm, configSvc, settingsService)
 	// 设置中心保存更新开关后重建托盘菜单，保证托盘复选框与设置页显示一致。
 	configSvc.SetUpdaterChangedHook(func() {
+		rebuildTrayMenu(app, hm, configSvc, settingsService)
+	})
+	// 设置中心切换开机自启后重建托盘菜单，保证托盘复选框与设置页显示一致。
+	configSvc.SetAutoStartChangedHook(func() {
 		rebuildTrayMenu(app, hm, configSvc, settingsService)
 	})
 
@@ -632,7 +638,7 @@ func registerTray(app *application.App, hm *hotkey.Manager, configSvc *service.C
 		if settingsWindow.IsVisible() {
 			settingsWindow.Hide()
 		} else {
-			settingsWindow.Show().Focus()
+			service.ShowSettingsWindow(app)
 		}
 	})
 	buildTrayMenu(app, hm, configSvc, ss)
@@ -682,7 +688,7 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 	}
 	// 设置，打开设置窗口
 	trayMenu.Add(i18n.T("menu.settings")).OnClick(func(ctx *application.Context) {
-		settingsWindow.Show().Focus()
+		service.ShowSettingsWindow(app)
 	})
 	// 分隔符隔开
 	trayMenu.AddSeparator()

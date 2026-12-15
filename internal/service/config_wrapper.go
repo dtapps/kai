@@ -1,6 +1,9 @@
 package service
 
 import (
+	"errors"
+	"log/slog"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"cnb.cool/dtapp/kai/internal/events"
@@ -21,6 +24,8 @@ type ConfigWrapper struct {
 	// updaterChanged 更新相关开关（预发布/自动更新/自动重启）变化后的回调，
 	// 用于让托盘菜单等外部 UI 同步（托盘复选框状态、重启入口等）。
 	updaterChanged func()
+	// autostartChanged 开机自启开关变化后的回调，用于重建托盘菜单的勾选状态。
+	autostartChanged func()
 }
 
 // NewConfigWrapper 构造配置 Wrapper。app 与 hotkeyMgr 允许在启动编排后注入。
@@ -36,6 +41,45 @@ func (w *ConfigWrapper) SetApp(app *application.App) {
 // SetUpdaterChangedHook 注册「更新开关变化」回调（托盘注册后由 main 注入）。
 func (w *ConfigWrapper) SetUpdaterChangedHook(fn func()) {
 	w.updaterChanged = fn
+}
+
+// SetAutoStartChangedHook 注册「开机自启开关变化」回调（托盘注册后由 main 注入）。
+func (w *ConfigWrapper) SetAutoStartChangedHook(fn func()) {
+	w.autostartChanged = fn
+}
+
+// GetAutoStart 返回当前开机自启状态。
+// 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源。
+func (w *ConfigWrapper) GetAutoStart() bool {
+	if w.app == nil {
+		return false
+	}
+	enabled, err := w.app.Autostart.IsEnabled()
+	if err != nil {
+		slog.Warn(i18n.T("log.autostart_status_failed"), slog.String("error", err.Error()))
+		return false
+	}
+	return enabled
+}
+
+// SetAutoStart 启用/关闭开机自启，并通知托盘菜单刷新勾选状态。
+func (w *ConfigWrapper) SetAutoStart(enabled bool) error {
+	if w.app == nil {
+		return errors.New("autostart: app not ready")
+	}
+	var err error
+	if enabled {
+		err = w.app.Autostart.Enable()
+	} else {
+		err = w.app.Autostart.Disable()
+	}
+	if err != nil {
+		return err
+	}
+	if w.autostartChanged != nil {
+		w.autostartChanged()
+	}
+	return nil
 }
 
 // Theme 返回用户配置的主题（auto/light/dark，未配置回退 auto）。
@@ -103,6 +147,8 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	cur.AutoClipboard = cfg.AutoClipboard
 	cur.CopyKeySnapshot = cfg.CopyKeySnapshot
 	cur.AnalyticsEnabled = cfg.AnalyticsEnabled
+	// 静默启动：只在启动时决定是否隐藏主窗口，保存即写入配置、下次启动生效。
+	cur.SilentStart = cfg.SilentStart
 	// 更新器开关：预发布通道 / 自动更新 / 更新完自动重启。
 	// 预发布每次检测时实时读取，自动更新由后台调度循环每轮读取，均无需重启即生效。
 	cur.Updater = cfg.Updater

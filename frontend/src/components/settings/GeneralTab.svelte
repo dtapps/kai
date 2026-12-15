@@ -4,12 +4,16 @@
   import { userLang } from '../../stores/ui';
   import { themeMode, setTheme } from '../../stores/theme';
   import {
+    GetAutoStart,
     GetConfig,
     SaveConfig,
+    SetAutoStart,
   } from '@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts';
   import { Lang, type LangCode } from '../../constants/lang';
   import { THEME, type ThemeMode } from '../../constants/theme';
   import { track } from '../../utils/analytics';
+  import { onEvent } from '../../runtime';
+  import { EventWindowShownNative } from '../../utils/events';
 
   let { curLang = $bindable<LangCode>(Lang.ZHCN) }: { curLang: LangCode } = $props();
 
@@ -17,6 +21,9 @@
   let analyticsEnabled = $state(false);
   // httplog.db 请求日志保留天数：0 表示不清理；变更后 Go 侧立即清理并同步定时任务。
   let httpLogRetention = $state(7);
+  // 启动设置：开机自启（Wails Autostart 跨平台管理）/ 静默启动（下次启动生效，存 settings.json）。
+  let autoStartEnabled = $state(false);
+  let silentStartEnabled = $state(false);
   // 更新设置：预发布通道 / 自动检查间隔（小时，0 = 关闭）/ 更新完自动重启。
   // 均由 Go 侧在运行时实时读取（每次检测/每轮调度），保存后立即生效，无需重启应用。
   type UpdaterField = 'prerelease' | 'auto_restart';
@@ -30,22 +37,42 @@
     { mode: THEME.Dark, label: t('settings.themeDark') },
   ]);
 
-  onMount(async () => {
+  // 开机自启状态始终实时取自系统（Wails Autostart），绝不缓存到 settings.json。
+  async function refreshAutoStart() {
     try {
-      const cfg = await GetConfig();
-      if (cfg) {
-        analyticsEnabled = cfg.analytics_enabled ?? false;
-        httpLogRetention = cfg.http_log?.retention_days ?? 7;
-        const u = cfg.updater;
-        if (u) {
-          updaterPrerelease = u.prerelease ?? true;
-          updaterAutoRestart = u.auto_restart ?? true;
-          updaterInterval = u.check_interval_hours ?? 6;
-        }
-      }
+      autoStartEnabled = await GetAutoStart();
     } catch {
-      /* 忽略读取失败，回退默认关 */
+      autoStartEnabled = false;
     }
+  }
+
+  onMount(() => {
+    void (async () => {
+      try {
+        const cfg = await GetConfig();
+        if (cfg) {
+          analyticsEnabled = cfg.analytics_enabled ?? false;
+          httpLogRetention = cfg.http_log?.retention_days ?? 7;
+          silentStartEnabled = cfg.silent_start ?? false;
+          const u = cfg.updater;
+          if (u) {
+            updaterPrerelease = u.prerelease ?? true;
+            updaterAutoRestart = u.auto_restart ?? true;
+            updaterInterval = u.check_interval_hours ?? 6;
+          }
+        }
+      } catch {
+        /* 忽略读取失败，回退默认关 */
+      }
+      await refreshAutoStart();
+    })();
+
+    // 设置窗口是 Hide/Show 复用，onMount 只跑一次。每次窗口显示都重读系统真实状态，
+    // 避免隐藏期间从托盘改了开机自启后，再次打开设置页仍显示旧值。
+    const offShown = onEvent(EventWindowShownNative, () => {
+      void refreshAutoStart();
+    });
+    return () => offShown();
   });
 
   async function changeLang(l: LangCode) {
@@ -73,6 +100,33 @@
       track('feature_toggled', { feature: 'anonymous_analytics', enabled });
     } catch (err) {
       console.error(t('log.generalSaveAnalyticsFailed'), err);
+    }
+  }
+
+  // 开机自启：直接调 Wails Autostart（跨平台，库自身持久化），失败则回滚显示。
+  async function toggleAutoStart(e: Event) {
+    const enabled = (e.target as HTMLInputElement).checked;
+    autoStartEnabled = enabled;
+    try {
+      await SetAutoStart(enabled);
+      track('feature_toggled', { feature: 'auto_start', enabled });
+    } catch (err) {
+      console.error(t('log.autostartToggleFailed'), err);
+      autoStartEnabled = !enabled;
+    }
+  }
+
+  // 静默启动：经 SaveConfig 落盘，下次启动生效（运行中的窗口不受影响）。
+  async function toggleSilentStart(e: Event) {
+    const enabled = (e.target as HTMLInputElement).checked;
+    silentStartEnabled = enabled;
+    try {
+      const cfg = (await GetConfig()) ?? ({} as any);
+      await SaveConfig({ ...cfg, silent_start: enabled } as any);
+      track('feature_toggled', { feature: 'silent_start', enabled });
+    } catch (err) {
+      console.error(t('log.generalSaveSilentStartFailed'), err);
+      silentStartEnabled = !enabled;
     }
   }
 
@@ -196,6 +250,32 @@
       aria-label={t('settings.httpLogRetention')}
     />
     <span class="u-muted text-sm">{t('settings.httpLogRetentionUnit')}</span>
+  </div>
+</div>
+
+<div class="u-card u-card--panel mb-5 p-5">
+  <div class="mb-4 text-sm font-medium">{t('settings.startup')}</div>
+
+  <div class="flex items-start justify-between gap-6">
+    <div>
+      <div class="text-sm">{t('settings.autoStart')}</div>
+      <p class="u-muted mt-1 text-xs">{t('settings.autoStartHint')}</p>
+    </div>
+    <label class="u-switch shrink-0" aria-label={t('settings.autoStart')}>
+      <input type="checkbox" checked={autoStartEnabled} onchange={toggleAutoStart} />
+      <span class="u-switch__track"><span class="u-switch__thumb"></span></span>
+    </label>
+  </div>
+
+  <div class="u-border-t mt-4 flex items-start justify-between gap-6 pt-4">
+    <div>
+      <div class="text-sm">{t('settings.silentStart')}</div>
+      <p class="u-muted mt-1 text-xs">{t('settings.silentStartHint')}</p>
+    </div>
+    <label class="u-switch shrink-0" aria-label={t('settings.silentStart')}>
+      <input type="checkbox" checked={silentStartEnabled} onchange={toggleSilentStart} />
+      <span class="u-switch__track"><span class="u-switch__thumb"></span></span>
+    </label>
   </div>
 </div>
 

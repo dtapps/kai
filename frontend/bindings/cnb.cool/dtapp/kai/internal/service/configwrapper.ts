@@ -24,6 +24,14 @@ import * as application$0 from "../../../../../github.com/wailsapp/wails/v3/pkg/
 import * as $models from "./models.js";
 
 /**
+ * GetAutoStart 返回当前开机自启状态。
+ * 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源。
+ */
+export function GetAutoStart(): $CancellablePromise<boolean> {
+    return $Call.ByID(3347906823);
+}
+
+/**
  * GetConfig 返回当前配置指针。
  */
 export function GetConfig(): $CancellablePromise<settings$0.Settings | null> {
@@ -65,6 +73,20 @@ export function SaveConfig(cfg: settings$0.Settings | null): $CancellablePromise
  */
 export function SetApp(app: application$0.App | null): $CancellablePromise<void> {
     return $Call.ByID(600301637, app);
+}
+
+/**
+ * SetAutoStart 启用/关闭开机自启，并通知托盘菜单刷新勾选状态。
+ */
+export function SetAutoStart(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3282293987, enabled);
+}
+
+/**
+ * SetAutoStartChangedHook 注册「开机自启开关变化」回调（托盘注册后由 main 注入）。
+ */
+export function SetAutoStartChangedHook(fn: any): $CancellablePromise<void> {
+    return $Call.ByID(3168905550, fn);
 }
 
 /**

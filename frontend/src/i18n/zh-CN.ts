@@ -73,6 +73,12 @@ export const zh = {
     httpLogRetention: '请求日志清理',
     httpLogRetentionHint: '定期删除 httplog.db 中超过保留天数的 HTTP 请求日志；设为 0 表示不清理。',
     httpLogRetentionUnit: '天',
+    startup: '启动',
+    autoStart: '开机自启',
+    autoStartHint: '随系统登录自动启动 Kai，常驻托盘。',
+    silentStart: '静默启动',
+    silentStartHint:
+      '启动时不弹出主窗口，仅在托盘常驻；点击托盘图标或按快捷键即可呼出。下次启动生效。',
     updater: '更新',
     updaterPrerelease: '检查预发布版本',
     updaterPrereleaseHint:
@@ -325,6 +331,8 @@ export const zh = {
     engineLoadAddFieldsFailed: '[引擎] 加载新增引擎字段失败',
     generalSaveLangFailed: '[通用] 保存语言设置失败',
     generalSaveAnalyticsFailed: '[通用] 保存匿名统计开关失败',
+    generalSaveSilentStartFailed: '[通用] 保存静默启动设置失败',
+    autostartToggleFailed: '[通用] 切换开机自启失败',
     generalSaveHttpLogRetentionFailed: '[通用] 保存请求日志清理设置失败',
     generalSaveUpdaterFailed: '[通用] 保存更新设置失败',
     shortcutCheckAccessibilityFailed: '[快捷键] 检测辅助功能授权失败',

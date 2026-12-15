@@ -3,6 +3,10 @@
 // EventWindowShow 前端呼出窗口，payload: 'settings' | 'main'
 export const EventWindowShow = 'kai:window:show';
 
+// EventWindowShownNative Wails 原生窗口显示事件（跨平台 common）。设置窗口 Hide/Show 复用，
+// 组件 onMount 只执行一次；设置页据此在每次显示时重新读取系统真实状态（如开机自启）。
+export const EventWindowShownNative = 'common:WindowShow';
+
 // EventWindowClosing 窗口关闭按钮（标题栏 X）被点击时广播；各窗口按需清理自身状态
 // （如翻译窗口清空结果），再执行关闭。payload 可选窗口名。
 export const EventWindowClosing = 'kai:window:closing';

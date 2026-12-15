@@ -51,6 +51,8 @@ type Settings struct {
 	AnalyticsEnabled bool `json:"analytics_enabled" mapstructure:"analytics_enabled"`
 	// AnalyticsInstalled 是否已发送过 app_installed（首装事件仅上报一次）。
 	AnalyticsInstalled bool `json:"analytics_installed" mapstructure:"analytics_installed"`
+	// SilentStart 启动时是否隐藏主窗口（仅托盘常驻，默认关闭）。
+	SilentStart bool `json:"silent_start" mapstructure:"silent_start"`
 	// DNSConfigs 自定义 DNS 解析配置列表。
 	DNSConfigs []DNSConfig `json:"dns_configs" mapstructure:"dns_configs"`
 	// Path 配置文件路径（不持久化到文件，json:"-"）。
@@ -187,6 +189,7 @@ func DefaultSettings() *Settings {
 		// 匿名统计默认关闭（隐私优先，opt-in）；用户可在设置页主动开启。
 		// dev 构建与未配置 key 时即便开启也不会实际上报。
 		AnalyticsEnabled: false,
+		SilentStart:      false,
 	}
 }
 
@@ -272,6 +275,7 @@ func (s *Service) setDefaults() {
 	s.v.SetDefault("proxy", def.Proxy)
 	s.v.SetDefault("updater", def.Updater)
 	s.v.SetDefault("analytics_enabled", def.AnalyticsEnabled)
+	s.v.SetDefault("silent_start", def.SilentStart)
 }
 
 // startWatching 监听配置文件变更（防抖 500ms）
@@ -346,6 +350,7 @@ func (s *Service) writeConfig() error {
 	w.Set("updater", s.cfg.Updater)
 	w.Set("analytics_enabled", s.cfg.AnalyticsEnabled)
 	w.Set("analytics_installed", s.cfg.AnalyticsInstalled)
+	w.Set("silent_start", s.cfg.SilentStart)
 
 	return w.WriteConfigAs(s.filePath)
 }

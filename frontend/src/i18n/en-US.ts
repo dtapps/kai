@@ -77,6 +77,12 @@ export const en: Dict = {
     httpLogRetentionHint:
       'Periodically delete HTTP request logs in httplog.db older than the retention period; set to 0 to disable cleanup.',
     httpLogRetentionUnit: 'days',
+    startup: 'Startup',
+    autoStart: 'Start at login',
+    autoStartHint: 'Launch Kai automatically when you sign in and keep it in the system tray.',
+    silentStart: 'Start silently',
+    silentStartHint:
+      'Do not open the main window on launch; Kai stays in the tray. Click the tray icon or press a hotkey to bring it up. Takes effect on next launch.',
     updater: 'Updates',
     updaterPrerelease: 'Include pre-releases',
     updaterPrereleaseHint:
@@ -336,6 +342,8 @@ export const en: Dict = {
     engineLoadAddFieldsFailed: '[engine] Failed to load add-engine fields',
     generalSaveLangFailed: '[general] Failed to save language settings',
     generalSaveAnalyticsFailed: '[general] Failed to save anonymous analytics toggle',
+    generalSaveSilentStartFailed: '[general] Failed to save silent start setting',
+    autostartToggleFailed: '[general] Failed to toggle start at login',
     generalSaveHttpLogRetentionFailed: '[general] Failed to save request log cleanup setting',
     generalSaveUpdaterFailed: '[general] Failed to save update settings',
     shortcutCheckAccessibilityFailed: '[shortcut] Failed to check Accessibility permission',

@@ -237,6 +237,11 @@ export interface Settings {
     "analytics_installed": boolean;
 
     /**
+     * SilentStart 启动时是否隐藏主窗口（仅托盘常驻，默认关闭）。
+     */
+    "silent_start": boolean;
+
+    /**
      * DNSConfigs 自定义 DNS 解析配置列表。
      */
     "dns_configs": DNSConfig[] | null;

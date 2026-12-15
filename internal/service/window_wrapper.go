@@ -83,7 +83,22 @@ func (w *WindowWrapper) ShowTranslateWindow() {
 
 // ShowSettings 打开设置
 func (w *WindowWrapper) ShowSettings() {
-	showAndFocus(w.settingsWindow())
+	ShowSettingsWindow(w.app)
+}
+
+// ShowSettingsWindow 按 app 呼出设置窗口，供托盘 / 单实例等只持有 app 的回调使用。
+// 沿用 showAndFocus 的两次 Show + Focus：静默启动后窗口处于 Hide 状态，
+// 首次 Show() 可能只建 webview impl 而不真正显示（ADR-0004）。
+func ShowSettingsWindow(app *application.App) {
+	if app == nil {
+		return
+	}
+	win, ok := app.Window.GetByName(model.WindowSettings)
+	if !ok {
+		slog.Error(i18n.T("log.window_handle_failed"), slog.String("window", model.WindowSettings))
+		return
+	}
+	showAndFocus(win)
 }
 
 // ShowScreenshotWindow 呼出截图翻译窗口（与 ShowTranslateWindow 对称）。

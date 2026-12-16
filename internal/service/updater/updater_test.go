@@ -352,7 +352,7 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 func writeGitHubRelease(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"tag_name":          "v2.0.0",
+		"tag_name":         "v2.0.0",
 		"target_commitish": "main",
 		"name":             "2.0.0",
 		"assets": []any{map[string]any{

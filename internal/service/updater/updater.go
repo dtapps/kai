@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,8 +54,9 @@ const (
 	sourceGitHub = "github"
 	sourceCNB    = "cnb"
 
-	// updaterBranch 更新只接受以此分支为发布目标的 Release
-	// （GitHub target_commitish / CNB tag_commitish），其他分支一律不参与候选。
+	// updaterBranch 只接受以 main 分支为发布目标的 Release。
+	// GitHub target_commitish 可能是分支名也可能是提交 SHA，CNB tag_commitish 始终是 SHA，
+	// 因此不能直接比较字段值，需通过 compare 接口校验提交是否属于该分支。
 	updaterBranch = "main"
 )
 
@@ -147,7 +149,8 @@ func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckReques
 }
 
 // checkStableGitHub 稳定版 / semver 预发布检测：
-//   - 只接受 main 分支发布的 Release（target_commitish == main）；
+//   - 只接受属于 main 分支的 Release（target_commitish 可能是分支名或 SHA，
+//     通过 compare 接口校验提交是否属于 main）；
 //   - 预发布开关关闭 → 仅稳定版参与候选；打开 → rc/beta/nightly 等 semver 预发布也参与；
 //   - 候选取 semver 最高且大于当前版本的非草稿项，纯 semver 比较。
 //
@@ -175,23 +178,35 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
 	includePrerelease := m.preReleaseEnabled()
-	var rel *githubsdk.RepositoryRelease
+	var candidates []*githubsdk.RepositoryRelease
 	for _, r := range list {
 		if r == nil || r.GetDraft() {
-			continue
-		}
-		if r.TargetCommitish != updaterBranch {
 			continue
 		}
 		if !includePrerelease && r.GetPrerelease() {
 			continue
 		}
-		tag := canonicalSemver(r.GetTagName())
-		if !semver.IsValid(tag) || semver.Compare(tag, canonicalSemver(req.CurrentVersion)) <= 0 {
+		// 仅当候选版本高于当前版本时才进入候选并触发 compare 校验。
+		if !isNewerVersion(r.GetTagName(), req.CurrentVersion) {
 			continue
 		}
-		if rel == nil || semver.Compare(tag, canonicalSemver(rel.GetTagName())) > 0 {
+		candidates = append(candidates, r)
+	}
+	// 按 semver 从高到低校验分支归属，命中第一个属于 main 的版本即停止，
+	// 避免对每个候选都发起 compare 请求（同一提交结果在 cache 内复用）。
+	slices.SortStableFunc(candidates, func(a, b *githubsdk.RepositoryRelease) int {
+		return semver.Compare(canonicalSemver(b.GetTagName()), canonicalSemver(a.GetTagName()))
+	})
+	cache := make(map[string]bool)
+	var rel *githubsdk.RepositoryRelease
+	for _, r := range candidates {
+		ok, err := m.commitOnUpdaterBranch(ctx, sourceGitHub, r.GetTargetCommitish(), cache)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			rel = r
+			break
 		}
 	}
 	if rel == nil {
@@ -226,8 +241,24 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
 	// 预发布开关打开时 rc/beta/nightly 等 semver 预发布也参与候选。
-	picked, ok := pickNewestCNBRelease(list, req.CurrentVersion, m.preReleaseEnabled())
-	if !ok {
+	candidates := cnbReleaseCandidates(list, req.CurrentVersion, m.preReleaseEnabled())
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	// 按 semver 从高到低校验分支归属（tag_commitish 始终是 SHA，需经 compare 接口判断）。
+	cache := make(map[string]bool)
+	var picked *cnbapi.Release
+	for _, c := range candidates {
+		ok, err := m.commitOnUpdaterBranch(ctx, sourceCNB, c.TagCommitish, cache)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			picked = c
+			break
+		}
+	}
+	if picked == nil {
 		return nil, nil
 	}
 	// 列表不含 assets/hash，按 tag 拉详情。
@@ -243,6 +274,21 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 			return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_unauthorized"))
 		}
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_api_error", "Status", detailResp.StatusCode, "Body", err.Error()))
+	}
+	if rel == nil {
+		return nil, nil
+	}
+	// 详情版本也必须高于当前版本，不高于当前版本时直接结束，不请求 compare。
+	if !isNewerVersion(rel.TagName, req.CurrentVersion) {
+		return nil, nil
+	}
+	// 详情兜底：列表阶段已按分支过滤，这里再确认一次，防止列表元数据缺失/不一致。
+	ok, err := m.commitOnUpdaterBranch(ctx, sourceCNB, rel.TagCommitish, cache)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
 	}
 	return m.releaseFromCNB(ctx, req, rel, rel.Prerelease)
 }
@@ -306,11 +352,7 @@ func (m *mirrorProvider) releaseFromCNB(ctx context.Context, req wailsupdater.Ch
 	if rel == nil || rel.Draft {
 		return nil, nil
 	}
-	// 详情兜底：列表阶段已按分支过滤，这里再确认一次，防止列表元数据缺失/不一致。
-	if rel.TagCommitish != updaterBranch {
-		return nil, nil
-	}
-	// 版本新旧由 pickNewestCNBRelease 按 semver 判定，这里不再重复比较。
+	// 版本新旧由 cnbReleaseCandidates 按 semver 判定，这里不再重复比较。
 	assets, hashes := cnbAssets(rel.Assets)
 	out, err := m.buildRelease(ctx, req, rel.TagName, rel.Name, rel.Body, "", rel.Draft, parseCNBTime(rel.PublishedAt), assets, hashes)
 	if err != nil || out == nil {
@@ -319,6 +361,13 @@ func (m *mirrorProvider) releaseFromCNB(ctx context.Context, req wailsupdater.Ch
 	out.Version = strings.TrimPrefix(rel.TagName, "v")
 	out.Channel = releaseChannel(prerelease)
 	return out, nil
+}
+
+// isNewerVersion 判断候选 tag 是否为合法 semver 且版本高于 currentVersion。
+// 用于候选筛选：只有更高的候选才会触发 compare 分支归属校验。
+func isNewerVersion(candidate, currentVersion string) bool {
+	tag := canonicalSemver(candidate)
+	return semver.IsValid(tag) && semver.Compare(tag, canonicalSemver(currentVersion)) > 0
 }
 
 // canonicalSemver 统一成 semver 包要求的 v 前缀形式（v1.2.3-rc.1）。
@@ -334,10 +383,11 @@ func releaseChannel(prerelease bool) string {
 	return "stable"
 }
 
-// pickNewestCNBRelease 从 CNB Release 列表中挑选 semver 最高且大于当前版本的非草稿项。
+// cnbReleaseCandidates 返回 CNB Release 列表中非草稿、semver 合法且高于当前版本的候选，
 // includePrerelease 为 false 时排除预发布；rc/beta/nightly 等合法 semver 预发布参与候选。
-func pickNewestCNBRelease(rels []*cnbapi.Release, currentVersion string, includePrerelease bool) (*cnbapi.Release, bool) {
-	var best *cnbapi.Release
+// 结果按 semver 从高到低排序，分支归属由调用方经 compare 接口逐个校验。
+func cnbReleaseCandidates(rels []*cnbapi.Release, currentVersion string, includePrerelease bool) []*cnbapi.Release {
+	var out []*cnbapi.Release
 	for _, rel := range rels {
 		if rel == nil {
 			continue
@@ -346,17 +396,149 @@ func pickNewestCNBRelease(rels []*cnbapi.Release, currentVersion string, include
 		if rel.Draft || (!includePrerelease && rel.Prerelease) || !semver.IsValid(tag) {
 			continue
 		}
-		if rel.TagCommitish != updaterBranch {
+		// 仅当候选版本高于当前版本时才进入候选并触发 compare 校验。
+		if !isNewerVersion(rel.TagName, currentVersion) {
 			continue
 		}
-		if semver.Compare(tag, canonicalSemver(currentVersion)) <= 0 {
-			continue
-		}
-		if best == nil || semver.Compare(tag, canonicalSemver(best.TagName)) > 0 {
-			best = rel
+		out = append(out, rel)
+	}
+	slices.SortStableFunc(out, func(a, b *cnbapi.Release) int {
+		return semver.Compare(canonicalSemver(b.TagName), canonicalSemver(a.TagName))
+	})
+	return out
+}
+
+// isUpdaterBranchName 判断 commitish 是否直接指向更新分支（如 "main" / "refs/heads/main"）。
+func isUpdaterBranchName(commitish string) bool {
+	commitish = strings.TrimSpace(commitish)
+	commitish = strings.TrimPrefix(commitish, "refs/heads/")
+	return commitish == updaterBranch
+}
+
+// isCommitSHA 判断 commitish 是否为合法 git 提交 SHA（7~40 位十六进制）。
+func isCommitSHA(s string) bool {
+	if len(s) < 7 || len(s) > 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'f':
+		case c >= 'A' && c <= 'F':
+		default:
+			return false
 		}
 	}
-	return best, best != nil
+	return true
+}
+
+// sameCommit 判断两个提交标识是否指向同一提交（容忍短 SHA 前缀与大小写差异）。
+func sameCommit(a, b string) bool {
+	a = strings.ToLower(strings.TrimSpace(a))
+	b = strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if len(a) < len(b) {
+		return strings.HasPrefix(b, a)
+	}
+	return strings.HasPrefix(a, b)
+}
+
+// commitOnUpdaterBranch 判断 commitish 指向的提交是否属于 updaterBranch。
+// 分支名直接比对；SHA 通过 compare 接口校验是否属于该分支，不能直接比较字段值
+// （GitHub target_commitish 可能是分支名也可能是提交 SHA，CNB tag_commitish 始终是 SHA）。
+// cache 在同一次检测内复用 compare 结果，避免对同一提交重复请求。
+func (m *mirrorProvider) commitOnUpdaterBranch(ctx context.Context, source, commitish string, cache map[string]bool) (bool, error) {
+	commitish = strings.TrimSpace(commitish)
+	if commitish == "" {
+		return false, nil
+	}
+	if isUpdaterBranchName(commitish) {
+		return true, nil
+	}
+	if !isCommitSHA(commitish) {
+		// 其他分支名（dev / feature/x 等）一律不参与候选。
+		return false, nil
+	}
+	if ok, hit := cache[commitish]; hit {
+		return ok, nil
+	}
+	var (
+		ok  bool
+		err error
+	)
+	if source == sourceCNB {
+		ok, err = m.cnbCommitOnUpdaterBranch(ctx, commitish)
+	} else {
+		ok, err = m.githubCommitOnUpdaterBranch(ctx, commitish)
+	}
+	if err != nil {
+		return false, err
+	}
+	cache[commitish] = ok
+	return ok, nil
+}
+
+// githubCommitOnUpdaterBranch 通过 GitHub compare 接口校验提交是否属于 main 分支。
+// 以提交为 base、main 为 head 比较：commitish 是 main 的祖先时 status 为 ahead/identical。
+func (m *mirrorProvider) githubCommitOnUpdaterBranch(ctx context.Context, commitish string) (bool, error) {
+	client, err := m.newGitHubClient()
+	if err != nil {
+		return false, err
+	}
+	owner, name, _ := strings.Cut(m.repo, "/")
+	comp, resp, err := client.Repositories.CompareCommits(ctx, owner, name, commitish, updaterBranch, nil)
+	if err != nil {
+		if resp == nil {
+			return false, err
+		}
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return false, nil
+		case http.StatusUnauthorized:
+			return false, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
+		}
+		return false, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	}
+	switch comp.GetStatus() {
+	case "ahead", "identical":
+		return true, nil
+	case "behind", "diverged":
+		return false, nil
+	}
+	// 个别代理/兼容实现可能不返回 status，兜底用 merge_base_commit 判断。
+	return comp.GetMergeBaseCommit() != nil && sameCommit(commitish, comp.GetMergeBaseCommit().GetSHA()), nil
+}
+
+// cnbCommitOnUpdaterBranch 通过 CNB compare 接口校验提交是否属于 main 分支。
+// 以提交为 base、main 为 head 比较：commitish 是 main 的祖先时 merge_base_commit 即该提交。
+func (m *mirrorProvider) cnbCommitOnUpdaterBranch(ctx context.Context, commitish string) (bool, error) {
+	client, err := m.newCNBClient()
+	if err != nil {
+		return false, err
+	}
+	comp, resp, err := client.Git.GetCompareCommits(ctx, cnbRepoSlug, commitish+"..."+updaterBranch)
+	if err != nil {
+		if resp == nil {
+			return false, err
+		}
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return false, nil
+		case http.StatusUnauthorized:
+			return false, fmt.Errorf("%s", i18n.T("log.updater_cnb_unauthorized"))
+		}
+		return false, fmt.Errorf("%s", i18n.T("log.updater_cnb_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	}
+	if comp == nil || comp.MergeBaseCommit == nil {
+		return false, nil
+	}
+	return sameCommit(commitish, comp.MergeBaseCommit.Sha), nil
 }
 
 // githubPublishedAt 返回 GitHub Release 的发布时间，缺失时为零值。
@@ -393,7 +575,7 @@ func (m *mirrorProvider) buildRelease(ctx context.Context, req wailsupdater.Chec
 	}
 	idx := m.assetMatcher(req, assets)
 	if idx < 0 || idx >= len(assets) {
-		return nil, fmt.Errorf("%s", i18n.T("log.updater_nightly_no_asset", "Tag", tag, "Platform", req.Platform, "Arch", req.Arch))
+		return nil, fmt.Errorf("%s", i18n.T("log.updater_no_asset", "Tag", tag, "Platform", req.Platform, "Arch", req.Arch))
 	}
 	picked := assets[idx]
 

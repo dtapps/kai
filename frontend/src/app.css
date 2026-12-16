@@ -44,6 +44,19 @@ body {
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
+  /* 禁止浏览器默认的文本选中/复制与右键菜单；交互（点击、输入）不受影响 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 输入框/文本域/下拉框仍需正常输入与光标选字 */
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 #app {

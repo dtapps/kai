@@ -14,6 +14,13 @@ export const userLang = writable<LangCode>(Lang.Auto);
 let unregister: Array<() => void> = [];
 
 export async function initWindow(): Promise<void> {
+  // 禁止 WebView 区域的浏览器原生右键菜单，但输入框/文本域保留完整交互（复制/粘贴/全选）
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    e.preventDefault();
+  });
+
   try {
     // 读取界面语言配置（Settings.Language 为界面语言：auto/zh-CN/en-US）
     const cfg = await GetConfig();

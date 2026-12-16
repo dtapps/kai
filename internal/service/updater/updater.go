@@ -52,6 +52,10 @@ const (
 const (
 	sourceGitHub = "github"
 	sourceCNB    = "cnb"
+
+	// updaterBranch 更新只接受以此分支为发布目标的 Release
+	// （GitHub target_commitish / CNB tag_commitish），其他分支一律不参与候选。
+	updaterBranch = "main"
 )
 
 // mirrorProvider 包装 github.Provider，仅重写下载地址。
@@ -143,9 +147,12 @@ func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckReques
 }
 
 // checkStableGitHub 稳定版 / semver 预发布检测：
-//   - 预发布开关关闭 → releases/latest（GitHub 语义：仅稳定版）；
-//   - 开关打开 → 列出 releases，取 semver 最高且大于当前版本的非草稿项
-//     （rc/beta/nightly 等合法 semver 预发布参与候选），纯 semver 比较。
+//   - 只接受 main 分支发布的 Release（target_commitish == main）；
+//   - 预发布开关关闭 → 仅稳定版参与候选；打开 → rc/beta/nightly 等 semver 预发布也参与；
+//   - 候选取 semver 最高且大于当前版本的非草稿项，纯 semver 比较。
+//
+// 稳定版也走 ListReleases 而非 releases/latest：后者按 GitHub 标记的 latest 返回，
+// 若该 Release 非 main 分支会直接漏选更低的 main 版本，违反"只用 main"的约束。
 func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater.CheckRequest) (*wailsupdater.Release, error) {
 	client, err := m.newGitHubClient()
 	if err != nil {
@@ -153,59 +160,42 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 	}
 	owner, name, _ := strings.Cut(m.repo, "/")
 
+	list, resp, err := client.Repositories.ListReleases(ctx, owner, name, &githubsdk.ListOptions{PerPage: 30})
+	if err != nil {
+		if resp == nil {
+			return nil, err
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			// token 无效或过期：给出可读原因。
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
+		}
+		return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	}
+	includePrerelease := m.preReleaseEnabled()
 	var rel *githubsdk.RepositoryRelease
-	if m.preReleaseEnabled() {
-		list, resp, err := client.Repositories.ListReleases(ctx, owner, name, &githubsdk.ListOptions{PerPage: 30})
-		if err != nil {
-			if resp == nil {
-				return nil, err
-			}
-			if resp.StatusCode == http.StatusNotFound {
-				return nil, nil
-			}
-			if resp.StatusCode == http.StatusUnauthorized {
-				// token 无效或过期：给出可读原因。
-				return nil, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
-			}
-			return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	for _, r := range list {
+		if r == nil || r.GetDraft() {
+			continue
 		}
-		for _, r := range list {
-			if r == nil || r.GetDraft() {
-				continue
-			}
-			tag := canonicalSemver(r.GetTagName())
-			if !semver.IsValid(tag) || semver.Compare(tag, canonicalSemver(req.CurrentVersion)) <= 0 {
-				continue
-			}
-			if rel == nil || semver.Compare(tag, canonicalSemver(rel.GetTagName())) > 0 {
-				rel = r
-			}
+		if r.TargetCommitish != updaterBranch {
+			continue
 		}
-		if rel == nil {
-			return nil, nil
+		if !includePrerelease && r.GetPrerelease() {
+			continue
 		}
-	} else {
-		latest, resp, err := client.Repositories.GetLatestRelease(ctx, owner, name)
-		if err != nil {
-			if resp == nil {
-				return nil, err
-			}
-			if resp.StatusCode == http.StatusNotFound {
-				return nil, nil
-			}
-			if resp.StatusCode == http.StatusUnauthorized {
-				return nil, fmt.Errorf("%s", i18n.T("log.updater_github_unauthorized"))
-			}
-			return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+		tag := canonicalSemver(r.GetTagName())
+		if !semver.IsValid(tag) || semver.Compare(tag, canonicalSemver(req.CurrentVersion)) <= 0 {
+			continue
 		}
-		if latest == nil || latest.GetDraft() {
-			return nil, nil
+		if rel == nil || semver.Compare(tag, canonicalSemver(rel.GetTagName())) > 0 {
+			rel = r
 		}
-		// releases/latest 仍做一次 semver 门：等于/低于当前版本即无更新。
-		if semver.Compare(canonicalSemver(latest.GetTagName()), canonicalSemver(req.CurrentVersion)) <= 0 {
-			return nil, nil
-		}
-		rel = latest
+	}
+	if rel == nil {
+		return nil, nil
 	}
 	out, err := m.buildRelease(ctx, req, rel.GetTagName(), rel.GetName(), rel.GetBody(), rel.GetHTMLURL(), rel.GetDraft(), githubPublishedAt(rel), githubAssets(rel.Assets), nil)
 	if err != nil || out == nil {
@@ -316,6 +306,10 @@ func (m *mirrorProvider) releaseFromCNB(ctx context.Context, req wailsupdater.Ch
 	if rel == nil || rel.Draft {
 		return nil, nil
 	}
+	// 详情兜底：列表阶段已按分支过滤，这里再确认一次，防止列表元数据缺失/不一致。
+	if rel.TagCommitish != updaterBranch {
+		return nil, nil
+	}
 	// 版本新旧由 pickNewestCNBRelease 按 semver 判定，这里不再重复比较。
 	assets, hashes := cnbAssets(rel.Assets)
 	out, err := m.buildRelease(ctx, req, rel.TagName, rel.Name, rel.Body, "", rel.Draft, parseCNBTime(rel.PublishedAt), assets, hashes)
@@ -350,6 +344,9 @@ func pickNewestCNBRelease(rels []*cnbapi.Release, currentVersion string, include
 		}
 		tag := canonicalSemver(rel.TagName)
 		if rel.Draft || (!includePrerelease && rel.Prerelease) || !semver.IsValid(tag) {
+			continue
+		}
+		if rel.TagCommitish != updaterBranch {
 			continue
 		}
 		if semver.Compare(tag, canonicalSemver(currentVersion)) <= 0 {

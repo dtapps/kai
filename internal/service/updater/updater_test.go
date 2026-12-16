@@ -64,8 +64,8 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 							}
 							writeGitHubRelease(t, w)
 						case strings.HasSuffix(r.URL.Path, "/releases"):
-							// CNB / GitHub 的 releases 列表接口：返回单个 v2.0.0 稳定版。
-							_, _ = io.WriteString(w, `[{"tag_name":"v2.0.0","name":"2.0.0","published_at":"2026-11-01T10:00:00Z"}]`)
+							// CNB / GitHub 的 releases 列表接口：返回单个 v2.0.0 稳定版（含资产）。
+							_, _ = io.WriteString(w, `[{"tag_name":"v2.0.0","name":"2.0.0","tag_commitish":"main","target_commitish":"main","published_at":"2026-11-01T10:00:00Z","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}]`)
 						case strings.Contains(r.URL.Path, "/releases/tags/"):
 							writeCNBRelease(t, w)
 						case strings.HasSuffix(r.URL.Path, "/releases/assets/1"), strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
@@ -181,10 +181,10 @@ func TestMirrorProviderCNBStableDetection(t *testing.T) {
 		body := strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n"
 		switch {
 		case strings.Contains(req.URL.Path, "/releases/tags/") || strings.HasSuffix(req.URL.Path, "/releases/latest"):
-			body = `{"tag_name":"v2.0.0","name":"2.0.0","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}`
+			body = `{"tag_name":"v2.0.0","name":"2.0.0","tag_commitish":"main","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}`
 		case strings.HasSuffix(req.URL.Path, "/releases"):
 			// CNB 稳定版检测走 ListReleases + 按 tag 拉详情（对齐 certflow）。
-			body = `[{"tag_name":"v2.0.0","name":"2.0.0","published_at":"2026-11-01T10:00:00Z"}]`
+			body = `[{"tag_name":"v2.0.0","name":"2.0.0","tag_commitish":"main","published_at":"2026-11-01T10:00:00Z"}]`
 		case !strings.HasSuffix(req.URL.Path, "/SHA256SUMS"):
 			t.Fatalf("unexpected request: %s", req.URL)
 		}
@@ -214,11 +214,11 @@ func TestMirrorProviderCNBStableDetection(t *testing.T) {
 
 func TestPickNewestCNBRelease(t *testing.T) {
 	rels := []*cnbapi.Release{
-		{TagName: "v1.0.0"},
-		{TagName: "v2.0.0-rc.1", Prerelease: true},
-		{TagName: "v2.0.0-rc.2", Prerelease: true},
-		{TagName: "v2.0.0", Draft: true},
-		{TagName: "v2.0.0-nightly.20261214", Prerelease: true},
+		{TagName: "v1.0.0", TagCommitish: "main"},
+		{TagName: "v2.0.0-rc.1", TagCommitish: "main", Prerelease: true},
+		{TagName: "v2.0.0-rc.2", TagCommitish: "main", Prerelease: true},
+		{TagName: "v2.0.0", TagCommitish: "main", Draft: true},
+		{TagName: "v2.0.0-nightly.20261214", TagCommitish: "main", Prerelease: true},
 	}
 	// 稳定通道：排除预发布与草稿，v1.0.0 不高于 v1.0.0 → 无更新。
 	if rel, ok := pickNewestCNBRelease(rels, "v1.0.0", false); ok {
@@ -230,9 +230,52 @@ func TestPickNewestCNBRelease(t *testing.T) {
 		t.Fatalf("prerelease channel picked %+v, want v2.0.0-rc.2", rel)
 	}
 	// 草稿不参与候选。
-	rels = append(rels, &cnbapi.Release{TagName: "v3.0.0", Draft: true})
+	rels = append(rels, &cnbapi.Release{TagName: "v3.0.0", TagCommitish: "main", Draft: true})
 	if rel, ok := pickNewestCNBRelease(rels, "v1.0.0", true); !ok || rel.TagName != "v2.0.0-rc.2" {
 		t.Fatalf("draft leaked: %+v", rel)
+	}
+}
+
+func TestPickNewestCNBReleaseIgnoresOtherBranches(t *testing.T) {
+	rels := []*cnbapi.Release{
+		{TagName: "v1.2.0", TagCommitish: "main"},
+		{TagName: "v9.0.0", TagCommitish: "dev"},
+		{TagName: "v9.1.0-beta.1", TagCommitish: "feature/x", Prerelease: true},
+		{TagName: "v8.0.0"}, // 无分支元数据，一律不参与
+	}
+	if rel, ok := pickNewestCNBRelease(rels, "v1.0.0", true); !ok || rel.TagName != "v1.2.0" {
+		t.Fatalf("picked %+v, want main-only v1.2.0", rel)
+	}
+}
+
+func TestMirrorProviderGitHubIgnoresOtherBranches(t *testing.T) {
+	withRepoSource(t, sourceGitHub)
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"tag_name":"v9.0.0","target_commitish":"dev","assets":[]}`
+		if strings.HasSuffix(req.URL.Path, "/releases") {
+			body = `[{"tag_name":"v9.0.0","target_commitish":"dev"}]`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	m := &mirrorProvider{checkClient: client, client: client, repo: "dtapps/kai"}
+	req := wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"}
+
+	// 稳定通道：releases/latest 目标分支非 main。
+	rel, err := m.Check(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != nil {
+		t.Fatalf("non-main latest should be ignored, got %+v", rel)
+	}
+	// 预发布通道：列表里只有非 main 的高版本。
+	m.prerelease = func() bool { return true }
+	rel, err = m.Check(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != nil {
+		t.Fatalf("non-main prerelease should be ignored, got %+v", rel)
 	}
 }
 
@@ -309,8 +352,9 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 func writeGitHubRelease(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"tag_name": "v2.0.0",
-		"name":     "2.0.0",
+		"tag_name":          "v2.0.0",
+		"target_commitish": "main",
+		"name":             "2.0.0",
 		"assets": []any{map[string]any{
 			"name":                 "updater-test-darwin-arm64.zip",
 			"browser_download_url": "https://github.com/dtapps/kai/releases/download/v2.0.0/updater-test-darwin-arm64.zip",
@@ -326,6 +370,7 @@ func writeCNBRelease(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"tag_name":             "v2.0.0",
+		"tag_commitish":        "main",
 		"name":                 "2.0.0",
 		"published_at":         time.Now().UTC(),
 		"html_url":             "https://cnb.cool/dtapp/kai/-/releases/tag/v2.0.0",

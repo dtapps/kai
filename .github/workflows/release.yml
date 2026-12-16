@@ -248,6 +248,20 @@ jobs:
           printf '%s' "$LINUX_KEY" | base64 --decode > signing/linux-private-key.asc
           chmod 600 signing/windows.pfx signing/linux-private-key.asc
 
+      # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览当前主机目标的构建计划。
+      # 二者都不改文件，失败即阻断，避免把错误配置带进全量交叉编译。
+      - name: 校验 wails 配置
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-check
+
+      - name: 预览构建计划
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-plan
+
       # 打包全部交给 Makefile 的两个目标：
       #   wake-build  -> scripts/sync-wails3-version.sh 把 tag 去掉 v 后写入 wails.yaml 的
       #                  project.version，再 WAILS_EXP_USE_WAKE=1 wails3 build setup 交叉产出全部目标；

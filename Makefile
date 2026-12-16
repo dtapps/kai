@@ -153,14 +153,18 @@ GORELEASER_EXTRA_ARGS ?=
 
 .PHONY: wake-build wake-build-local wake-check wake-plan goreleaser-release goreleaser-snapshot
 
-# 检测 wails.yaml 与当前主机构建计划，不写任何文件。
-wake-check: ## 校验 wails.yaml 并预览当前主机目标构建计划
+# 流水线（.github/workflows / .cnb/workflows）都会显式传 CI=true；
+WAKE_CHECKS ?= $(if $(filter true,$(CI)),0,1)
+
+wake-check: ## 校验 wails.yaml 配置
 	$(WAKE_ENV) wails3 config check
-	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan
 
 wake-plan: ## 只预览当前主机目标的构建计划（--plan，不改文件）
-	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan
-
+	@if [ "$(WAKE_CHECKS)" = "1" ]; then \
+		$(WAKE_ENV) wails3 build '$(WAKE_PROFILE)' --plan; \
+	else \
+		$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan; \
+	fi
 # 只打包当前系统与架构，避开 setup profile 中其他平台的签名凭据校验。
 wake-build-local: ## 打包当前主机目标（darwin/arm64 出 dmg），产物在 bin/
 	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS))

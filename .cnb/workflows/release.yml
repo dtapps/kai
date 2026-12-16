@@ -149,7 +149,7 @@
         WAILS_PUREGO: '1'
       script: |
         set -eu
-        make make wake-check
+        make wake-check
 
     - name: 预览构建计划
       env:
@@ -157,7 +157,7 @@
         WAILS_PUREGO: '1'
       script: |
         set -eu
-        make make wake-plan
+        make wake-plan
 
     # 打包全部交给 Makefile 的两个目标：
     #   wake-build  -> scripts/sync-wails3-version.sh 把 tag 去掉 v 后写入 wails.yaml 的

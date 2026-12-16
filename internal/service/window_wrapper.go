@@ -83,7 +83,7 @@ func (w *WindowWrapper) ShowTranslateWindow() {
 
 // ShowSettings 打开设置
 func (w *WindowWrapper) ShowSettings() {
-	ShowSettingsWindow(w.app)
+	showAndFocus(w.settingsWindow())
 }
 
 // ShowSettingsWindow 按 app 呼出设置窗口，供托盘 / 单实例等只持有 app 的回调使用。

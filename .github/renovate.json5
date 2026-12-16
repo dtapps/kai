@@ -1,0 +1,121 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // 定位：由 Mend 官方托管的 Renovate App（Community Cloud 免费版）运行，
+  //       与 Dependabot 同时生效，自动创建依赖更新 PR。
+  // 调度：App 每 4 小时检查一次活跃仓库，无需仓库内 workflow 或自备 token。
+  // 范围：Go 后端（Wails v3 桌面应用）+ frontend 下的 pnpm/Svelte 前端 +
+  //       GitHub Actions + Dockerfile（仓库出现 Dockerfile 时生效）；
+  //       标签由 sync-labels.yml 从本文件自动同步。
+  extends: ["config:recommended"],
+  // 实际调度频率由 Renovate App 决定（Community Cloud 每 4 小时一次）；这里不额外限制时段。
+  timezone: "Asia/Shanghai",
+  schedule: ["at any time"],
+  // Go SDK 与前端工具链更新较频繁，限速避免一次性刷屏（漏洞修复 PR 不受此限制）。
+  prConcurrentLimit: 5,
+  prHourlyLimit: 2,
+  // 与仓库现有提交风格保持一致：build(deps): bump xxx
+  // commitMessagePrefix 优先于语义化提交配置，这里直接覆盖前缀。
+  commitMessagePrefix: "build(deps):",
+  commitMessageAction: "bump",
+  // major 单独 PR 便于人工评估破坏性变更；minor/patch 按包合并（默认行为，显式声明）。
+  separateMajorMinor: true,
+  separateMinorPatch: false,
+  // 集中查看待处理更新；只扫描项目实际使用的四类依赖。
+  dependencyDashboard: true,
+  // 自动创建 PR，与 Dependabot 同时生效（不再等待 Dashboard 人工勾选）。
+  dependencyDashboardApproval: false,
+  dependencyDashboardTitle: "依赖更新面板（Renovate）",
+  dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
+  dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
+  enabledManagers: ["gomod", "npm", "github-actions", "dockerfile"],
+  // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
+  // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
+  labels: ["dependencies", "renovate"],
+  // 依赖更新 PR 一律人工确认后合并（CI 配置与检查项见 docs/ci/README.md）。
+  automerge: false,
+  packageRules: [
+    // ---------- Go ----------
+    {
+      matchManagers: ["gomod"],
+      postUpdateOptions: ["gomodTidy"],
+      addLabels: ["go"],
+    },
+    {
+      matchManagers: ["gomod"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Go 依赖（非 major）",
+    },
+    // AI 引擎 SDK 发版频繁（OpenAI / Anthropic / Gemini），非 major 更新合并为一个 PR，
+    // 避免一次升级三个引擎产生多份重复 PR。
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: [
+        "github.com/openai/openai-go/**",
+        "github.com/anthropics/anthropic-sdk-go",
+        "google.golang.org/genai",
+      ],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Go AI 引擎 SDK（非 major）",
+    },
+    // Wails Go SDK 与前端 runtime 当前同为 3.1.0，必须同版本升级，合并到同一个 PR。
+    {
+      matchManagers: ["gomod", "npm"],
+      matchPackageNames: ["github.com/wailsapp/wails/v3", "@wailsio/runtime"],
+      groupName: "Wails 运行时与 SDK（同步升级）",
+    },
+    // Wails 的 major 升级涉及桌面运行时 / WebView 破坏性变更，暂不自动跟进。
+    {
+      matchPackageNames: ["github.com/wailsapp/wails/v3", "@wailsio/runtime"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    // Go 版本需与 CI 镜像 ghcr.io/dtapps/golang/wails3:latest 同步，不接受单独改 go.mod；
+    // Dockerfile 中的 golang 基础镜像也一并禁用更新（见文件末尾规则）。
+    {
+      matchManagers: ["gomod"],
+      matchDepTypes: ["golang", "toolchain"],
+      enabled: false,
+    },
+    // ---------- 前端（pnpm） ----------
+    {
+      matchManagers: ["npm"],
+      postUpdateOptions: ["pnpmDedupe"],
+      addLabels: ["frontend"],
+      // 与 dependabot.yml 一致：前端 npm 新版本发布 1 天后跟进。
+      minimumReleaseAge: "1 day",
+    },
+    {
+      matchManagers: ["npm"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "前端依赖（非 major）",
+    },
+    // @typescript/native 是 npm alias（npm:typescript@^7.0.2），与 typescript 必须同版本；
+    // 两者合并到一个 PR，避免只升其中一个导致类型检查失败。
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["typescript", "@typescript/native"],
+      groupName: "TypeScript 与 @typescript/native（同步升级）",
+    },
+    // ---------- GitHub Actions ----------
+    {matchManagers: ["github-actions"], addLabels: ["github-actions"]},
+    {
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "GitHub Actions（非 major）",
+    },
+    // ---------- Docker ----------
+    // 当前仓库暂无 Dockerfile，规则保留以备新增时生效。
+    {matchManagers: ["dockerfile"], addLabels: ["docker"]},
+    {
+      matchManagers: ["dockerfile"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "Docker 基础镜像（非 major）",
+    },
+    // Go 版本需与 CI 镜像及 go.mod 同步，禁止单独升级 Dockerfile 里的 golang 镜像。
+    {
+      matchManagers: ["dockerfile"],
+      matchPackageNames: ["golang"],
+      enabled: false,
+    },
+  ],
+}

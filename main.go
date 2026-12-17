@@ -59,6 +59,15 @@ func init() {
 	application.RegisterEvent[kevents.ScreenshotRetranslatePayload](kevents.EventScreenshotRetranslate)
 }
 
+// activationPolicyForDock 根据「显示程序坞图标」设置决定启动激活策略：
+// 开启用 Regular（有 Dock 图标与菜单栏），关闭用 Accessory（仅状态栏托盘）。
+func activationPolicyForDock(showDockIcon bool) application.ActivationPolicy {
+	if showDockIcon {
+		return application.ActivationPolicyRegular
+	}
+	return application.ActivationPolicyAccessory
+}
+
 // displayVersion 返回界面展示用的版本号：CI 注入的纯数字版本（如 1.2.3）加上
 // v 前缀，与发布 tag（v1.2.3）及更新窗口的显示口径对齐；非数字版本（如本地
 // dev 构建的 "dev"）原样返回，避免出现 "Kai vdev"。
@@ -263,9 +272,10 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Mac: application.MacOptions{
-			// Accessory：agent app，启动即无 Dock 图标、无菜单栏，只在状态栏托盘。
-			// 由 Wails 在 Cocoa 初始化阶段设置，比运行时 HideAppIcon 更早，无闪烁。
-			ActivationPolicy: application.ActivationPolicyAccessory,
+			// Accessory：agent app，启动即无 Dock 图标、无菜单栏，只在状态栏托盘；
+			// 若设置里开启了程序坞图标则用 Regular，启动即显示 Dock 图标。
+			// 由 Wails 在 Cocoa 初始化阶段设置，比运行时切换更早，无闪烁。
+			ActivationPolicy: activationPolicyForDock(settingsService.Get().ShowDockIcon),
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		// 单实例：Wails v3 内置（macOS 用 flock + NSDistributedNotification 通知首个实例）。

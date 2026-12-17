@@ -79,6 +79,8 @@ export const zh = {
     silentStart: '静默启动',
     silentStartHint:
       '启动时不弹出主窗口，仅在托盘常驻；点击托盘图标或按快捷键即可呼出。下次启动生效。',
+    showDockIcon: '显示程序坞图标',
+    showDockIconHint: '在 macOS 程序坞（Dock）中显示 Kai 图标；关闭后仅在菜单栏托盘显示。',
     updater: '更新',
     updaterPrerelease: '检查预发布版本',
     updaterPrereleaseHint:
@@ -336,6 +338,7 @@ export const zh = {
     generalSaveLangFailed: '[通用] 保存语言设置失败',
     generalSaveAnalyticsFailed: '[通用] 保存匿名统计开关失败',
     generalSaveSilentStartFailed: '[通用] 保存静默启动设置失败',
+    generalSaveDockIconFailed: '[通用] 保存程序坞图标设置失败',
     autostartToggleFailed: '[通用] 切换开机自启失败',
     generalSaveHttpLogRetentionFailed: '[通用] 保存请求日志清理设置失败',
     generalSaveUpdaterFailed: '[通用] 保存更新设置失败',

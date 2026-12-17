@@ -15,6 +15,7 @@
   import { THEME, type ThemeMode } from '../../constants/theme';
   import { track } from '../../utils/analytics';
   import { onEvent } from '../../runtime';
+  import { isMac as detectMac } from '../../runtime/platform';
   import { EventWindowShownNative } from '../../utils/events';
 
   let { curLang = $bindable<LangCode>(Lang.ZHCN) }: { curLang: LangCode } = $props();
@@ -26,6 +27,9 @@
   // 启动设置：开机自启（Wails Autostart 跨平台管理）/ 静默启动（下次启动生效，存 settings.json）。
   let autoStartEnabled = $state(false);
   let silentStartEnabled = $state(false);
+  // 程序坞图标仅 macOS 有意义，后端运行时切换激活策略立即生效。
+  const isMac = detectMac();
+  let showDockIcon = $state(false);
   // 更新设置：预发布通道 / 自动检查间隔（小时，0 = 关闭）/ 更新完自动重启。
   // 均由 Go 侧在运行时实时读取（每次检测/每轮调度），保存后立即生效，无需重启应用。
   type UpdaterField = 'prerelease' | 'auto_restart';
@@ -59,6 +63,7 @@
           analyticsEnabled = cfg.analytics_enabled ?? false;
           httpLogRetention = cfg.http_log?.retention_days ?? 7;
           silentStartEnabled = cfg.silent_start ?? false;
+          showDockIcon = cfg.show_dock_icon ?? false;
           const u = cfg.updater;
           if (u) {
             updaterPrerelease = u.prerelease ?? true;
@@ -118,6 +123,20 @@
     } catch (err) {
       console.error(t('log.autostartToggleFailed'), err);
       autoStartEnabled = !enabled;
+    }
+  }
+
+  // 程序坞图标：经 SaveConfig 落盘并由 Go 侧立即切换 macOS 激活策略，失败则回滚显示。
+  async function toggleDockIcon(e: Event) {
+    const enabled = (e.target as HTMLInputElement).checked;
+    showDockIcon = enabled;
+    try {
+      const cfg = (await GetConfig()) ?? ({} as any);
+      await SaveConfig({ ...cfg, show_dock_icon: enabled } as any);
+      track('feature_toggled', { feature: 'dock_icon', enabled });
+    } catch (err) {
+      console.error(t('log.generalSaveDockIconFailed'), err);
+      showDockIcon = !enabled;
     }
   }
 
@@ -309,6 +328,19 @@
       <span class="u-switch__track"><span class="u-switch__thumb"></span></span>
     </label>
   </div>
+
+  {#if isMac}
+    <div class="u-border-t mt-4 flex items-start justify-between gap-6 pt-4">
+      <div>
+        <div class="text-sm">{t('settings.showDockIcon')}</div>
+        <p class="u-muted mt-1 text-xs">{t('settings.showDockIconHint')}</p>
+      </div>
+      <label class="u-switch shrink-0" aria-label={t('settings.showDockIcon')}>
+        <input type="checkbox" checked={showDockIcon} onchange={toggleDockIcon} />
+        <span class="u-switch__track"><span class="u-switch__thumb"></span></span>
+      </label>
+    </div>
+  {/if}
 </div>
 
 <div class="u-card u-card--panel mb-5 p-5">

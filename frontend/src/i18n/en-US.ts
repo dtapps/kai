@@ -83,6 +83,9 @@ export const en: Dict = {
     silentStart: 'Start silently',
     silentStartHint:
       'Do not open the main window on launch; Kai stays in the tray. Click the tray icon or press a hotkey to bring it up. Takes effect on next launch.',
+    showDockIcon: 'Show Dock icon',
+    showDockIconHint:
+      'Show the Kai icon in the macOS Dock; when off, Kai only appears in the menu bar.',
     updater: 'Updates',
     updaterPrerelease: 'Include pre-releases',
     updaterPrereleaseHint:
@@ -347,6 +350,7 @@ export const en: Dict = {
     generalSaveLangFailed: '[general] Failed to save language settings',
     generalSaveAnalyticsFailed: '[general] Failed to save anonymous analytics toggle',
     generalSaveSilentStartFailed: '[general] Failed to save silent start setting',
+    generalSaveDockIconFailed: '[general] Failed to save Dock icon setting',
     autostartToggleFailed: '[general] Failed to toggle start at login',
     generalSaveHttpLogRetentionFailed: '[general] Failed to save request log cleanup setting',
     generalSaveUpdaterFailed: '[general] Failed to save update settings',

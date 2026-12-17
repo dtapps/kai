@@ -53,6 +53,8 @@ type Settings struct {
 	AnalyticsInstalled bool `json:"analytics_installed" mapstructure:"analytics_installed"`
 	// SilentStart 启动时是否隐藏主窗口（仅托盘常驻，默认关闭）。
 	SilentStart bool `json:"silent_start" mapstructure:"silent_start"`
+	// ShowDockIcon 是否在 macOS 程序坞（Dock）显示应用图标（默认关闭，保持无 Dock 图标）。
+	ShowDockIcon bool `json:"show_dock_icon" mapstructure:"show_dock_icon"`
 	// DNSConfigs 自定义 DNS 解析配置列表。
 	DNSConfigs []DNSConfig `json:"dns_configs" mapstructure:"dns_configs"`
 	// Path 配置文件路径（不持久化到文件，json:"-"）。
@@ -276,6 +278,7 @@ func (s *Service) setDefaults() {
 	s.v.SetDefault("updater", def.Updater)
 	s.v.SetDefault("analytics_enabled", def.AnalyticsEnabled)
 	s.v.SetDefault("silent_start", def.SilentStart)
+	s.v.SetDefault("show_dock_icon", def.ShowDockIcon)
 }
 
 // startWatching 监听配置文件变更（防抖 500ms）
@@ -351,6 +354,7 @@ func (s *Service) writeConfig() error {
 	w.Set("analytics_enabled", s.cfg.AnalyticsEnabled)
 	w.Set("analytics_installed", s.cfg.AnalyticsInstalled)
 	w.Set("silent_start", s.cfg.SilentStart)
+	w.Set("show_dock_icon", s.cfg.ShowDockIcon)
 
 	return w.WriteConfigAs(s.filePath)
 }

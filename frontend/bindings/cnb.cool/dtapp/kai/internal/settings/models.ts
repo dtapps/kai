@@ -242,6 +242,11 @@ export interface Settings {
     "silent_start": boolean;
 
     /**
+     * ShowDockIcon 是否在 macOS 程序坞（Dock）显示应用图标（默认关闭，保持无 Dock 图标）。
+     */
+    "show_dock_icon": boolean;
+
+    /**
      * DNSConfigs 自定义 DNS 解析配置列表。
      */
     "dns_configs": DNSConfig[] | null;

@@ -148,6 +148,7 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	themeChanged := cur.Theme != cfg.Theme
 	httpLogRetentionChanged := cur.HttpLog.RetentionDays != cfg.HttpLog.RetentionDays
 	updaterChanged := cur.Updater != cfg.Updater
+	dockIconChanged := cur.ShowDockIcon != cfg.ShowDockIcon
 	cur.Language = cfg.Language
 	cur.Theme = cfg.Theme
 	cur.DefaultTo = cfg.DefaultTo
@@ -160,6 +161,8 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	cur.AnalyticsEnabled = cfg.AnalyticsEnabled
 	// 静默启动：只在启动时决定是否隐藏主窗口，保存即写入配置、下次启动生效。
 	cur.SilentStart = cfg.SilentStart
+	// 程序坞图标：macOS 上运行时立即切换激活策略，无需重启。
+	cur.ShowDockIcon = cfg.ShowDockIcon
 	// 更新器开关：预发布通道 / 自动更新 / 更新完自动重启。
 	// 预发布每次检测时实时读取，自动更新由后台调度循环每轮读取，均无需重启即生效。
 	cur.Updater = cfg.Updater
@@ -179,6 +182,10 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	// 更新开关变化：让托盘菜单等外部 UI 同步（托盘复选框状态随设置中心变化）。
 	if updaterChanged && w.updaterChanged != nil {
 		w.updaterChanged()
+	}
+	// 程序坞图标开关变化：立即切换 macOS 激活策略（Dock 图标显示/隐藏）。
+	if dockIconChanged && w.app != nil {
+		ApplyDockIcon(cur.ShowDockIcon)
 	}
 	// 定时检查间隔改为 0：立即停掉框架已启动的周期轮询（框架不支持运行时重新启动，
 	// 从 0 改回正数需重启应用生效，设置页已有提示）。

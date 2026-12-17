@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"sync/atomic"
 	"time"
 
 	"cnb.cool/dtapp/kai/internal/analytics"
@@ -475,6 +478,7 @@ func main() {
 		}
 	})
 	registerTray(app, hm, configSvc, settingsService)
+	registerAppMenu(app, hm, configSvc, settingsService)
 	// 设置中心保存更新开关后重建托盘菜单，保证托盘复选框与设置页显示一致。
 	configSvc.SetUpdaterChangedHook(func() {
 		rebuildTrayMenu(app, hm, configSvc, settingsService)
@@ -623,6 +627,11 @@ var (
 	translateWindow  application.Window
 	settingsWindow   application.Window
 	screenshotWindow application.Window
+	// appMenuReady 标记 Wails 已完成启动（common:ApplicationStarted）。
+	// 启动阶段（app.running 仍为 false）调用 SetApplicationMenu 时，Wails 的
+	// Menu.Update 会提前返回、menuImpl 保持 nil，随后类型断言 panic
+	// （application_darwin_purego.go 的 setApplicationMenu），故此前只重建托盘菜单。
+	appMenuReady atomic.Bool
 )
 
 // showScreenshotWindow 呼出截图翻译窗口并置于前台（红 X 仅隐藏，不销毁）。
@@ -654,16 +663,17 @@ func registerTray(app *application.App, hm *hotkey.Manager, configSvc *service.C
 	buildTrayMenu(app, hm, configSvc, ss)
 }
 
-// buildTrayMenu 用当前语言构建托盘菜单（语言/快捷键启用状态变更时重建）。
-// 菜单项按配置中对应快捷键的「是否启用」动态显示：仅启用时才加入托盘菜单。
-func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
+// fillMenu 用当前语言把菜单项填充到 menu。托盘菜单与应用菜单共用这一份实现，
+// 保证两处入口、顺序、勾选状态与启用逻辑完全一致（版本号 → 翻译入口 → 自启/设置 →
+// 更新相关 → 退出）。withShortcuts 为 true 时给「设置」「退出」补上系统习惯的快捷键
+// （仅应用菜单需要，托盘菜单不展示快捷键）。
+func fillMenu(app *application.App, menu *application.Menu, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service, withShortcuts bool) {
 	// lang 取空串，由 i18n.T 回退到 SetLocale 设置的全局语言（含 auto 解析），
 	// 确保语言广播后即时重建菜单用最新语言，不依赖配置落盘时序。
-	trayMenu := app.Menu.New()
 	// 第一项：应用名称 + 当前版本号（带 v 前缀，见 displayVersion），禁用状态（不可点击）
-	trayMenu.Add(i18n.T("app.name_version", "Version", displayVersion())).SetEnabled(false)
+	menu.Add(i18n.T("app.name_version", "Version", displayVersion())).SetEnabled(false)
 	// 分隔符隔开
-	trayMenu.AddSeparator()
+	menu.AddSeparator()
 	// 根据快捷键启用状态动态添加菜单项：输入翻译 / 截图翻译。
 	// 两项之间按需补分隔符，保持与「设置」之间始终有分隔。
 	cfg := configSvc.GetConfig()
@@ -671,20 +681,20 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 	screenshotEnabled := cfg != nil && cfg.Hotkeys.Screenshot.Enabled
 	// 始终显示「输入翻译」「截图翻译」两项，但按启用状态决定可点（禁用=置灰）。
 	// 直接隐藏会让用户看不见功能入口，置灰更直观：知道有此功能，只是当前未启用。
-	trayMenu.Add(i18n.T("menu.input_translate")).SetEnabled(inputEnabled).OnClick(func(ctx *application.Context) {
+	menu.Add(i18n.T("menu.input_translate")).SetEnabled(inputEnabled).OnClick(func(ctx *application.Context) {
 		// 等效于按下「输入翻译」快捷键：走复制键/系统取词分支并投递输入框。
 		hm.TriggerInput()
 	})
-	trayMenu.Add(i18n.T("menu.screenshot_translate")).SetEnabled(screenshotEnabled).OnClick(func(ctx *application.Context) {
+	menu.Add(i18n.T("menu.screenshot_translate")).SetEnabled(screenshotEnabled).OnClick(func(ctx *application.Context) {
 		// 等效于按下「截图翻译」快捷键：区域截图→OCR→翻译→呼起截图窗口。
 		hm.TriggerScreenshot()
 	})
 	// 翻译类菜单项与下方「设置」之间补一个分隔符
-	trayMenu.AddSeparator()
+	menu.AddSeparator()
 	// 开机自启开关：紧贴「设置」上方。勾选状态由 Wails Autostart 库当前状态决定，
 	// 点击由框架自动翻转 checked，回调中调库 Enable/Disable（库自身管理持久化）。
 	if enabled, err := service.IsAutoStartEnabled(app); err == nil {
-		trayMenu.AddCheckbox(i18n.T("menu.auto_start"), enabled).OnClick(func(ctx *application.Context) {
+		menu.AddCheckbox(i18n.T("menu.auto_start"), enabled).OnClick(func(ctx *application.Context) {
 			if ctx.IsChecked() {
 				if e := service.EnableAutoStart(app); e != nil {
 					slog.Warn(i18n.T("log.autostart_enable_failed"), slog.String("error", e.Error()))
@@ -697,15 +707,18 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 		})
 	}
 	// 设置，打开设置窗口
-	trayMenu.Add(i18n.T("menu.settings")).OnClick(func(ctx *application.Context) {
+	settingsItem := menu.Add(i18n.T("menu.settings")).OnClick(func(ctx *application.Context) {
 		service.ShowSettingsWindow(app)
 	})
+	if withShortcuts {
+		settingsItem.SetAccelerator("CmdOrCtrl+,")
+	}
 	// 分隔符隔开
-	trayMenu.AddSeparator()
+	menu.AddSeparator()
 	// 检查更新：弹出内置升级窗口（updater_window.html 模板），用户确认后下载安装，就绪重启生效。
 	// 注意：必须异步执行。CheckAndInstall 内含网络检查与数十 MB 下载（数秒到数十秒），
 	// 在托盘点击回调（主线程）里同步调用会冻结 UI，并让更新窗口在加载完成前收不到事件。
-	trayMenu.Add(i18n.T("menu.check_update")).OnClick(func(ctx *application.Context) {
+	menu.Add(i18n.T("menu.check_update")).OnClick(func(ctx *application.Context) {
 		if app.Updater.State() == updater.StateUnconfigured {
 			return
 		}
@@ -722,7 +735,7 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 	})
 	// 预发布版更新通道开关：紧贴「检查更新」，切换后写回设置并持久化。
 	// 初始勾选状态读当前配置；点击由 Wails 自动翻转 checked，回调里读新值落盘。
-	trayMenu.AddCheckbox(i18n.T("menu.prerelease"), ss.Get().Updater.Prerelease).OnClick(func(ctx *application.Context) {
+	menu.AddCheckbox(i18n.T("menu.prerelease"), ss.Get().Updater.Prerelease).OnClick(func(ctx *application.Context) {
 		ss.Get().Updater.Prerelease = ctx.IsChecked()
 		if err := ss.Save(); err != nil {
 			slog.Error(i18n.T("log.save_prerelease_failed"), slog.String("error", err.Error()))
@@ -732,7 +745,7 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 	// 动态项：仅当 updater 处于 ready 状态时才加入菜单；首次就绪时由
 	// updater.EventUpdateReady 的监听触发 rebuildTrayMenu，把该项显示出来。
 	if app.Updater.State() == updater.StateReady {
-		trayMenu.Add(i18n.T("menu.restart_install_update")).OnClick(func(ctx *application.Context) {
+		menu.Add(i18n.T("menu.restart_install_update")).OnClick(func(ctx *application.Context) {
 			go func() {
 				if err := app.Updater.Restart(context.Background()); err != nil {
 					slog.Error(i18n.T("log.updater_restart_failed"), "error", err)
@@ -741,20 +754,70 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 		})
 	}
 	// 分隔符隔开
-	trayMenu.AddSeparator()
-	trayMenu.Add(i18n.T("menu.quit")).OnClick(func(ctx *application.Context) {
+	menu.AddSeparator()
+	quitItem := menu.Add(i18n.T("menu.quit")).OnClick(func(ctx *application.Context) {
 		app.Quit()
 	})
+	if withShortcuts {
+		quitItem.SetAccelerator("CmdOrCtrl+q")
+	}
+}
+
+// buildTrayMenu 用当前语言构建托盘菜单（语言/快捷键启用状态变更时重建）。
+// 菜单项按配置中对应快捷键的「是否启用」动态显示：仅启用时才加入托盘菜单。
+func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
+	trayMenu := app.Menu.New()
+	fillMenu(app, trayMenu, hm, configSvc, ss, false)
 	tray.SetMenu(trayMenu)
 	tray.SetTooltip(i18n.T("menu.tooltip"))
 }
 
-// rebuildTrayMenu 语言/快捷键启用状态/更新状态变更时重建托盘菜单（动态显示菜单项）
+// registerAppMenu 构建应用程序菜单。macOS 表现为菜单栏，菜单项与托盘菜单保持一致；
+// Windows/Linux 的菜单栏需窗口开启 UseApplicationMenu 才显示，此处不做处理。
+func registerAppMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	// 启动前设置是安全的：此时 app.impl 尚未创建，Wails 在 Run 的启动流程中统一应用该菜单。
+	buildAppMenu(app, hm, configSvc, ss)
+	// 启动完成后才允许重建（见 appMenuReady 注释），并把启动期间可能错过的事件补建一次。
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(e *application.ApplicationEvent) {
+		appMenuReady.Store(true)
+		buildAppMenu(app, hm, configSvc, ss)
+	})
+}
+
+// buildAppMenu 用当前语言重建应用程序菜单（语言/快捷键启用状态/更新状态变更时重建）。
+// macOS 菜单栏第一项固定展示应用名（由系统决定标题），其内容与托盘菜单完全一致。
+func buildAppMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
+	menu := app.Menu.New()
+	fillMenu(app, menu.AddSubmenu("Kai"), hm, configSvc, ss, true)
+	// 标准编辑菜单（撤销/重做/剪切/复制/粘贴/全选）。macOS 上系统快捷键
+	//（Cmd+C/V/X/A/Z 等）与文本框右键菜单项都依赖菜单项的 accelerator / 响应链，
+	// 缺失该菜单会导致应用内复制、粘贴等失效。
+	menu.AddRole(application.EditMenu)
+	// 帮助菜单：关于（应用名 + 版本 + 提交），与 certflow 的应用菜单结构保持一致。
+	helpSubmenu := menu.AddSubmenu(i18n.T("menu.help"))
+	helpSubmenu.Add(i18n.T("menu.about")).OnClick(func(ctx *application.Context) {
+		aboutMsg := fmt.Sprintf("Kai\n\n%s: %s", i18n.T("menu.version"), displayVersion())
+		if buildinfo.GitCommit != "" {
+			aboutMsg += fmt.Sprintf("\n%s: %s", i18n.T("menu.commit"), buildinfo.GitCommit)
+		}
+		app.Dialog.Info().SetTitle(i18n.T("menu.about")).SetMessage(aboutMsg).Show()
+	})
+	app.Menu.SetApplicationMenu(menu)
+}
+
+// rebuildTrayMenu 语言/快捷键启用状态/更新状态变更时重建托盘菜单（动态显示菜单项），
+// 启动完成后再一并重建应用菜单，保证两处展示一致。
 func rebuildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
 	if tray == nil || translateWindow == nil || settingsWindow == nil {
 		return
 	}
 	buildTrayMenu(app, hm, configSvc, ss)
+	if appMenuReady.Load() {
+		buildAppMenu(app, hm, configSvc, ss)
+	}
 }
 
 // selectTrayIcon 根据系统暗色状态选择托盘图标。使用 Wails3 Environment API

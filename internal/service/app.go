@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"runtime"
 
 	"cnb.cool/dtapp/kai/internal/analytics"
 	"cnb.cool/dtapp/kai/internal/buildinfo"
@@ -20,8 +21,16 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// version 应用版本（由构建注入）
-var version = "dev"
+// BuildInfo 设置页「关于」展示的版本、平台与构建运行时信息。
+type BuildInfo struct {
+	Version      string `json:"version"`       // 应用版本号（不带 v 前缀）
+	OS           string `json:"os"`            // 运行系统（runtime.GOOS，如 darwin / windows / linux）
+	Arch         string `json:"arch"`          // 运行架构（runtime.GOARCH，如 arm64 / amd64）
+	GitCommit    string `json:"git_commit"`    // 构建时的 git 提交
+	BuildTime    string `json:"build_time"`    // 构建时间（RFC3339 UTC）
+	GoVersion    string `json:"go_version"`    // 运行时 Go 版本
+	WailsVersion string `json:"wails_version"` // 链接进二进制的 Wails 版本
+}
 
 // AppService 应用核心门面（薄 Wrapper）：
 //   - 唯一实现 wails 生命周期三件套（ServiceStartup / ServiceShutdown / ServiceName），
@@ -85,7 +94,20 @@ func (s *AppService) SetUserAgent(ua string) {
 
 // GetVersion 返回应用版本。
 func (s *AppService) GetVersion() string {
-	return version
+	return buildinfo.Version
+}
+
+// GetBuildInfo 返回设置页「关于」展示的版本、平台、构建与运行时信息。
+func (s *AppService) GetBuildInfo() BuildInfo {
+	return BuildInfo{
+		Version:      buildinfo.Version,
+		OS:           runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		GitCommit:    buildinfo.GitRevision(),
+		BuildTime:    buildinfo.BuildTimestamp(),
+		GoVersion:    buildinfo.GoVersion(),
+		WailsVersion: buildinfo.WailsVersion(),
+	}
 }
 
 // CheckAccessibility 检查 macOS 辅助功能是否已授权（跨平台：非 darwin 直接返回 true）。

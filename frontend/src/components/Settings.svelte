@@ -11,10 +11,11 @@
   import EnginesTab from './settings/EnginesTab.svelte';
   import ShortcutsTab from './settings/ShortcutsTab.svelte';
   import HistoryTab from './settings/HistoryTab.svelte';
+  import AboutTab from './settings/AboutTab.svelte';
 
-  type Tab = 'general' | 'engines' | 'shortcuts' | 'history';
+  type Tab = 'general' | 'engines' | 'shortcuts' | 'history' | 'about';
   const TAB_KEY = 'settingsTab';
-  const VALID_TABS: Tab[] = ['general', 'engines', 'shortcuts', 'history'];
+  const VALID_TABS: Tab[] = ['general', 'engines', 'shortcuts', 'history', 'about'];
 
   // 记住上次选中的 Tab，刷新后恢复（默认通用）
   function readSavedTab(): Tab {
@@ -49,6 +50,11 @@
       id: 'history',
       label: t('settings.history'),
       icon: 'M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8.828a2 2 0 00-.586-1.414l-4.828-4.828A2 2 0 0013.172 2H6zm1 2h6v5a1 1 0 001 1h5v10H7V4zm2 5a1 1 0 100 2 1 1 0 000-2zm0 4a1 1 0 100 2 1 1 0 000-2zm0 4a1 1 0 100 2 1 1 0 000-2z',
+    },
+    {
+      id: 'about',
+      label: t('settings.about'),
+      icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
     },
   ]);
 
@@ -97,6 +103,8 @@
         <ShortcutsTab />
       {:else if tab === 'history'}
         <HistoryTab />
+      {:else if tab === 'about'}
+        <AboutTab />
       {/if}
     </section>
   </div>

@@ -7,7 +7,13 @@
 // 由 DataDir / DBDir / LogDir 提供，main 及其余代码只调用、不自行拼接。
 package buildinfo
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"time"
+)
 
 // 以下变量由打包时注入：
 //
@@ -25,6 +31,8 @@ var (
 	CnbToken    = ""
 	// GitCommit 构建时注入的提交哈希（CI 通过 -ldflags 注入，本地为空）。
 	GitCommit = ""
+	// BuildTime 构建时注入的时间（RFC3339 UTC，CI 通过 -ldflags 注入，本地为空）。
+	BuildTime = ""
 	// PosthogToken PostHog 项目公开 Token（客户端侧可接受暴露，用作 SDK 上报鉴权）。
 	// 本地 dev 未注入则为空；analytics 包会据此 + 非 dev 构建 + 用户开关共同决定是否上报。
 	PosthogToken = ""
@@ -34,6 +42,71 @@ var (
 
 // IsDev 是否为开发模式：版本号仍是本地默认值 0.0.0（发布构建会写入真实版本）。
 func IsDev() bool { return Version == "0.0.0" }
+
+// GoVersion 返回当前运行时使用的 Go 版本。
+func GoVersion() string { return runtime.Version() }
+
+// WailsVersion 返回链接进当前二进制的 Wails 框架版本（取自 Go 构建信息）。
+func WailsVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return wailsVersion(info)
+}
+
+// wailsVersion 从 Go 构建信息的依赖列表中提取 Wails 版本，找不到返回空串。
+func wailsVersion(info *debug.BuildInfo) string {
+	if info == nil {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != "github.com/wailsapp/wails/v3" {
+			continue
+		}
+		if dep.Replace != nil && dep.Replace.Version != "" {
+			return dep.Replace.Version
+		}
+		return dep.Version
+	}
+	return ""
+}
+
+// GitRevision 返回构建提交：优先 ldflags 注入的 GitCommit，其次 Go 构建信息里的 vcs.revision。
+func GitRevision() string {
+	if GitCommit != "" {
+		return GitCommit
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
+}
+
+// BuildTimestamp 返回构建时间：优先 ldflags 注入的 BuildTime，其次 Go 构建信息里的 vcs.time，
+// 最后回退为当前可执行文件的修改时间（本地开发或直接 go build 场景）。
+func BuildTimestamp() string {
+	if BuildTime != "" {
+		return BuildTime
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.time" && s.Value != "" {
+				return s.Value
+			}
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if st, err := os.Stat(exe); err == nil {
+			return st.ModTime().UTC().Format(time.RFC3339)
+		}
+	}
+	return ""
+}
 
 // IsCNB 当前二进制是否由 CNB 平台构建发布
 func IsCNB() bool { return RepoSource == "cnb" }

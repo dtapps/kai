@@ -34,7 +34,8 @@ export function CheckUpdate(): $CancellablePromise<string> {
 
 /**
  * GetAutoStart 返回当前开机自启状态。
- * 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源。
+ * 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源；
+ * macOS 上 SMAppService 失败时还会检查 LaunchAgent 回退 plist。
  */
 export function GetAutoStart(): $CancellablePromise<boolean> {
     return $Call.ByID(3347906823);

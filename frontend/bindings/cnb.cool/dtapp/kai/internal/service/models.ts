@@ -42,6 +42,46 @@ export interface AllEngineItem {
 }
 
 /**
+ * BuildInfo 设置页「关于」展示的版本、平台与构建运行时信息。
+ */
+export interface BuildInfo {
+    /**
+     * 应用版本号（不带 v 前缀）
+     */
+    "version": string;
+
+    /**
+     * 运行系统（runtime.GOOS，如 darwin / windows / linux）
+     */
+    "os": string;
+
+    /**
+     * 运行架构（runtime.GOARCH，如 arm64 / amd64）
+     */
+    "arch": string;
+
+    /**
+     * 构建时的 git 提交
+     */
+    "git_commit": string;
+
+    /**
+     * 构建时间（RFC3339 UTC）
+     */
+    "build_time": string;
+
+    /**
+     * 运行时 Go 版本
+     */
+    "go_version": string;
+
+    /**
+     * 链接进二进制的 Wails 版本
+     */
+    "wails_version": string;
+}
+
+/**
  * EngineListItem 设置页「引擎」分组：左列服务名、右列配置用。
  * Kind 区分 translate / ocr，前端据此分组并展示不同标记。
  */

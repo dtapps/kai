@@ -20,6 +20,7 @@ export {
 
 export type {
     AllEngineItem,
+    BuildInfo,
     EngineListItem,
     HistoryItem,
     NamedItem

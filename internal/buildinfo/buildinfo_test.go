@@ -2,6 +2,7 @@ package buildinfo
 
 import (
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 )
 
@@ -93,5 +94,52 @@ func TestDBAndLogDirAreUnderDataDir(t *testing.T) {
 		if rel == ".." || rel == "." {
 			t.Fatalf("%s() = %q 不在 DataDir() = %q 之下", name, dir, data)
 		}
+	}
+}
+
+func TestWailsVersion(t *testing.T) {
+	cases := []struct {
+		name string
+		info *debug.BuildInfo
+		want string
+	}{
+		{"nil 构建信息", nil, ""},
+		{"无 Wails 依赖", &debug.BuildInfo{Deps: []*debug.Module{{Path: "example.com/other", Version: "v1.0.0"}}}, ""},
+		{"直接依赖", &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/wailsapp/wails/v3", Version: "v3.2.0"}}}, "v3.2.0"},
+		{"本地 replace", &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/wailsapp/wails/v3", Version: "v3.0.0", Replace: &debug.Module{Path: "../wails", Version: "v3.3.0"}}}}, "v3.3.0"},
+		{"replace 无版本号回退原版本", &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/wailsapp/wails/v3", Version: "v3.1.0", Replace: &debug.Module{Path: "../wails"}}}}, "v3.1.0"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := wailsVersion(c.info); got != c.want {
+				t.Fatalf("wailsVersion() = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestGitRevisionPreference(t *testing.T) {
+	old := GitCommit
+	GitCommit = "abc1234"
+	t.Cleanup(func() { GitCommit = old })
+
+	if got := GitRevision(); got != "abc1234" {
+		t.Fatalf("GitRevision() = %q, want %q", got, "abc1234")
+	}
+}
+
+func TestBuildTimestampPreference(t *testing.T) {
+	old := BuildTime
+	BuildTime = "2026-12-17T12:00:00Z"
+	t.Cleanup(func() { BuildTime = old })
+
+	if got := BuildTimestamp(); got != "2026-12-17T12:00:00Z" {
+		t.Fatalf("BuildTimestamp() = %q, want %q", got, "2026-12-17T12:00:00Z")
+	}
+}
+
+func TestGoVersionNonEmpty(t *testing.T) {
+	if GoVersion() == "" {
+		t.Fatal("GoVersion() 为空")
 	}
 }

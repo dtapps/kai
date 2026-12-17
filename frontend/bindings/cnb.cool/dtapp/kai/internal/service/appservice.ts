@@ -21,6 +21,10 @@ import * as model$0 from "../model/models.js";
 // @ts-ignore: Unused imports
 import * as application$0 from "../../../../../github.com/wailsapp/wails/v3/pkg/application/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * CheckAccessibility 检查 macOS 辅助功能是否已授权（跨平台：非 darwin 直接返回 true）。
  */
@@ -40,6 +44,13 @@ export function CheckScreenRecording(): $CancellablePromise<boolean> {
  */
 export function EmitHotkeysChanged(active: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(2762446195, active);
+}
+
+/**
+ * GetBuildInfo 返回设置页「关于」展示的版本、平台、构建与运行时信息。
+ */
+export function GetBuildInfo(): $CancellablePromise<$models.BuildInfo> {
+    return $Call.ByID(863355621);
 }
 
 /**

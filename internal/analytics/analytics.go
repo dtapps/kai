@@ -21,7 +21,7 @@ import (
 	"cnb.cool/dtapp/kai/internal/i18n"
 	"cnb.cool/dtapp/kai/internal/settings"
 	"github.com/denisbrodbeck/machineid"
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 )
 
 // PostHog Token 统一由 buildinfo.PosthogToken 经 -ldflags 注入，不再读取任何环境变量。

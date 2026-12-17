@@ -31,7 +31,7 @@ func EnableAutoStart(app *application.App) error {
 	if errors.Is(fallbackErr, errAutostartFallbackUnsupported) {
 		return err
 	}
-	return fmt.Errorf("%w; %v", err, fallbackErr)
+	return fmt.Errorf("%w; %w", err, fallbackErr)
 }
 
 // DisableAutoStart 关闭开机自启：同时清理 Wails 原生注册项与 LaunchAgent 回退 plist。
@@ -46,7 +46,7 @@ func DisableAutoStart(app *application.App) error {
 	}
 	if fallbackErr != nil {
 		if wailsErr != nil {
-			return fmt.Errorf("%w; %v", wailsErr, fallbackErr)
+			return fmt.Errorf("%w; %w", wailsErr, fallbackErr)
 		}
 		return fallbackErr
 	}

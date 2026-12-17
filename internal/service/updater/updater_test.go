@@ -187,7 +187,7 @@ func TestMirrorProviderCNBStableDetection(t *testing.T) {
 		case strings.Contains(req.URL.Path, "/releases/tags/") || strings.HasSuffix(req.URL.Path, "/releases/latest"):
 			body = `{"tag_name":"v2.0.0","name":"2.0.0","tag_commitish":"` + testMainSHA + `","assets":[{"name":"updater-test-darwin-arm64.zip","size":14}]}`
 		case strings.HasSuffix(req.URL.Path, "/releases"):
-			// CNB 稳定版检测走 ListReleases + 按 tag 拉详情（对齐 certflow）。
+			// CNB 稳定版检测走 ListReleases + 按 tag 拉详情。
 			body = `[{"tag_name":"v2.0.0","name":"2.0.0","tag_commitish":"` + testMainSHA + `","published_at":"2026-11-01T10:00:00Z"}]`
 		case !strings.HasSuffix(req.URL.Path, "/SHA256SUMS"):
 			t.Fatalf("unexpected request: %s", req.URL)

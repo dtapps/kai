@@ -1,6 +1,6 @@
 // Package useragent 维护全局 User-Agent（由前端启动时传入 WebView 的 navigator.userAgent），
 // 并提供注入 UA 的 RoundTripper：请求未显式设置 User-Agent 时自动补上全局 UA。
-// 已显式设置 UA 的请求（如各云 SDK 自带 UA、monitor/scanner 的 CertFlow/1.0）不受影响。
+// 已显式设置 UA 的请求（如各云 SDK 自带 UA、monitor/scanner 显式设置的 UA）不受影响。
 package useragent
 
 import (

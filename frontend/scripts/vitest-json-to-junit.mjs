@@ -1,7 +1,7 @@
 // 零依赖：Vitest JSON reporter 输出 → JUnit XML（供 codecov/test-results-action 上传）
 // 用法：node scripts/vitest-json-to-junit.mjs [输入json] [输出xml]
 // 默认读 test-results.json、写 test-report.xml（均在 frontend/ 下）。
-// Vitest 3.x 无内置 junit reporter，故走 json → junit 转换（与 certflow 方案一致）。
+// Vitest 3.x 无内置 junit reporter，故走 json → junit 转换。
 
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, relative, isAbsolute, join, sep } from 'node:path';

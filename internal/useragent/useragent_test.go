@@ -80,12 +80,12 @@ func TestTransportKeepsExplicitUA(t *testing.T) {
 	tr := &Transport{Base: rec}
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
-	req.Header.Set("User-Agent", "CertFlow/1.0")
+	req.Header.Set("User-Agent", "Kai-Explicit-UA/1.0")
 
 	if _, err := tr.RoundTrip(req); err != nil {
 		t.Fatalf("RoundTrip 失败: %v", err)
 	}
-	if got, want := rec.first(), "CertFlow/1.0"; got != want {
+	if got, want := rec.first(), "Kai-Explicit-UA/1.0"; got != want {
 		t.Fatalf("显式 UA 被覆盖: got %q, want %q", got, want)
 	}
 }

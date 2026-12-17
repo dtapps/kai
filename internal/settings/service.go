@@ -208,7 +208,7 @@ func defaultCopyHotkey() string {
 // OnChangeFunc 配置文件变更回调（热重载）
 type OnChangeFunc func(newCfg *Settings)
 
-// Service 配置服务（参考 certflow 的 viper Service 模式）
+// Service 配置服务（viper Service 模式）
 type Service struct {
 	mu       sync.RWMutex
 	cfg      *Settings

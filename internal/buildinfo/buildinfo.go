@@ -15,6 +15,10 @@ import (
 	"time"
 )
 
+// AppName 应用名称。应用实例、应用菜单、关于对话框等处的展示统一引用本常量，
+// 避免在 Go 代码里散落硬编码（i18n 文案中的同名展示仍由各语言 JSON 维护）。
+const AppName = "Kai"
+
 // 以下变量由打包时注入：
 //
 //	-X cnb.cool/dtapp/kai/internal/buildinfo.RepoSource=cnb

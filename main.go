@@ -46,7 +46,7 @@ var assets embed.FS
 var trayIcon []byte
 
 func init() {
-	// 注册自定义事件类型，供后端 emit / 前端监听（对齐 certflow 的 RegisterEvent 模式）。
+	// 注册自定义事件类型，供后端 emit / 前端监听。
 	// 必须 emit 的数据类型与注册类型严格一致，否则 Wails3 validateCustomEvent 会 panic。
 	application.RegisterEvent[kevents.LocaleChangedPayload](kevents.EventLocaleChanged)
 	application.RegisterEvent[kevents.ThemeChangedPayload](kevents.EventThemeChanged)
@@ -102,7 +102,7 @@ func applyWindowTheme(theme string) {
 func main() {
 	// ── 阶段一：创建数据目录（最早执行，此时尚不知用户语言，失败文案直接写中文）──
 	// 开发构建（buildinfo.IsDev() 为 true，即 `wails3 dev` / 未注入 VERSION）使用独立的
-	// .kai.dev 目录，与正式版 .kai 隔离，避免开发调试污染正式数据（对齐 certflow）。
+	// .kai.dev 目录，与正式版 .kai 隔离，避免开发调试污染正式数据。
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		log.Fatalf("获取用户主目录失败: %v", err)
@@ -254,7 +254,7 @@ func main() {
 	notifySvc = service.NewNotificationService(notifications.NotificationService_)
 
 	appOpts := application.Options{
-		Name:        "Kai",
+		Name:        buildinfo.AppName,
 		Description: i18n.T("app.description"),
 		Services: []application.Service{
 			// 核心服务（翻译/OCR/辅助功能/生命周期），集中编排启动
@@ -511,7 +511,7 @@ func main() {
 		rebuildTrayMenu(app, hm, configSvc, settingsService)
 	})
 
-	// 配置自更新功能（方案对齐 certflow）
+	// 配置自更新功能
 	updaterCheckClient := network.BuildHTTPClient(*settingsService.Get())
 	updaterDownloadClient := network.BuildHTTPClient(*settingsService.Get())
 	updaterDownloadClient.Timeout = 0
@@ -791,15 +791,15 @@ func registerAppMenu(app *application.App, hm *hotkey.Manager, configSvc *servic
 // macOS 菜单栏第一项固定展示应用名（由系统决定标题），其内容与托盘菜单完全一致。
 func buildAppMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
 	menu := app.Menu.New()
-	fillMenu(app, menu.AddSubmenu("Kai"), hm, configSvc, ss, true)
+	fillMenu(app, menu.AddSubmenu(buildinfo.AppName), hm, configSvc, ss, true)
 	// 标准编辑菜单（撤销/重做/剪切/复制/粘贴/全选）。macOS 上系统快捷键
 	//（Cmd+C/V/X/A/Z 等）与文本框右键菜单项都依赖菜单项的 accelerator / 响应链，
 	// 缺失该菜单会导致应用内复制、粘贴等失效。
 	menu.AddRole(application.EditMenu)
-	// 帮助菜单：关于（应用名 + 版本 + 提交），与 certflow 的应用菜单结构保持一致。
+	// 帮助菜单：关于（应用名 + 版本 + 提交）。
 	helpSubmenu := menu.AddSubmenu(i18n.T("menu.help"))
 	helpSubmenu.Add(i18n.T("menu.about")).OnClick(func(ctx *application.Context) {
-		aboutMsg := fmt.Sprintf("Kai\n\n%s: %s", i18n.T("menu.version"), displayVersion())
+		aboutMsg := fmt.Sprintf("%s\n\n%s: %s", buildinfo.AppName, i18n.T("menu.version"), displayVersion())
 		if buildinfo.GitCommit != "" {
 			aboutMsg += fmt.Sprintf("\n%s: %s", i18n.T("menu.commit"), buildinfo.GitCommit)
 		}

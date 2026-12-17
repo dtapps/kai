@@ -673,14 +673,14 @@ func buildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.
 	trayMenu.AddSeparator()
 	// 开机自启开关：紧贴「设置」上方。勾选状态由 Wails Autostart 库当前状态决定，
 	// 点击由框架自动翻转 checked，回调中调库 Enable/Disable（库自身管理持久化）。
-	if enabled, err := app.Autostart.IsEnabled(); err == nil {
+	if enabled, err := service.IsAutoStartEnabled(app); err == nil {
 		trayMenu.AddCheckbox(i18n.T("menu.auto_start"), enabled).OnClick(func(ctx *application.Context) {
 			if ctx.IsChecked() {
-				if e := app.Autostart.Enable(); e != nil {
+				if e := service.EnableAutoStart(app); e != nil {
 					slog.Warn(i18n.T("log.autostart_enable_failed"), slog.String("error", e.Error()))
 				}
 			} else {
-				if e := app.Autostart.Disable(); e != nil {
+				if e := service.DisableAutoStart(app); e != nil {
 					slog.Warn(i18n.T("log.autostart_disable_failed"), slog.String("error", e.Error()))
 				}
 			}

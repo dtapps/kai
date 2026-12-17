@@ -21,6 +21,7 @@
   "log.apple_translate_invoke": "[dynamic-bridge] System translation invoked",
   "log.autostart_disable_failed": "Failed to disable autostart",
   "log.autostart_enable_failed": "Failed to enable autostart",
+  "log.autostart_fallback_launchagent": "SMAppService registration failed; fell back to LaunchAgent autostart: {{.Error}}",
   "log.autostart_status_failed": "Failed to read autostart status",
   "log.check_update_failed": "Failed to check for updates on startup",
   "log.check_update_panic": "Panic while checking for updates",

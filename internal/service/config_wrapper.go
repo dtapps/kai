@@ -60,15 +60,15 @@ func (w *ConfigWrapper) SetAutoStartChangedHook(fn func()) {
 }
 
 // GetAutoStart 返回当前开机自启状态。
-// 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源。
+// 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源；
+// macOS 上 SMAppService 失败时还会检查 LaunchAgent 回退 plist。
 func (w *ConfigWrapper) GetAutoStart() bool {
 	if w.app == nil {
 		return false
 	}
-	enabled, err := w.app.Autostart.IsEnabled()
+	enabled, err := IsAutoStartEnabled(w.app)
 	if err != nil {
 		slog.Warn(i18n.T("log.autostart_status_failed"), slog.String("error", err.Error()))
-		return false
 	}
 	return enabled
 }
@@ -80,9 +80,9 @@ func (w *ConfigWrapper) SetAutoStart(enabled bool) error {
 	}
 	var err error
 	if enabled {
-		err = w.app.Autostart.Enable()
+		err = EnableAutoStart(w.app)
 	} else {
-		err = w.app.Autostart.Disable()
+		err = DisableAutoStart(w.app)
 	}
 	if err != nil {
 		return err

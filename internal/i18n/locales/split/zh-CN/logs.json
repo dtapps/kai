@@ -21,6 +21,7 @@
   "log.apple_translate_invoke": "[动态桥接] 系统翻译调用",
   "log.autostart_disable_failed": "禁用开机自启失败",
   "log.autostart_enable_failed": "启用开机自启失败",
+  "log.autostart_fallback_launchagent": "SMAppService 注册失败，已回退为 LaunchAgent 开机自启: {{.Error}}",
   "log.autostart_status_failed": "读取开机自启状态失败",
   "log.check_update_failed": "启动检查更新失败",
   "log.check_update_panic": "启动检查更新异常",

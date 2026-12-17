@@ -1,17 +1,28 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
+	"cnb.cool/dtapp/kai/internal/buildinfo"
 	"cnb.cool/dtapp/kai/internal/events"
 	"cnb.cool/dtapp/kai/internal/hotkey"
 	"cnb.cool/dtapp/kai/internal/httplogstore"
 	"cnb.cool/dtapp/kai/internal/i18n"
 	"cnb.cool/dtapp/kai/internal/model"
 	"cnb.cool/dtapp/kai/internal/settings"
+)
+
+const (
+	// githubReleasePage GitHub 构建对应的发布页。
+	githubReleasePage = "https://github.com/dtapps/kai/releases"
+	// cnbReleasePage CNB 构建对应的发布页。
+	cnbReleasePage = "https://cnb.cool/dtapp/kai/-/releases"
 )
 
 // ConfigWrapper 负责 UI 配置（语言/主题/默认引擎/热键/TTS/执行键）的持久化与读取，
@@ -213,4 +224,36 @@ func (w *ConfigWrapper) GetLanguages(lang string) []NamedItem {
 // GetConfig 返回当前配置指针。
 func (w *ConfigWrapper) GetConfig() *settings.Settings {
 	return w.settingsSvc.Get()
+}
+
+// CheckUpdate 手动检查更新并安装（设置页「检查更新」按钮，与托盘流程一致）。
+// 返回空串表示检查/安装流程正常完成（已是最新或更新已就绪）；非空为错误信息，
+// 由前端弹出对话框展示。
+func (w *ConfigWrapper) CheckUpdate() (errMsg string) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error(i18n.T("log.check_update_panic"), "panic", r)
+			errMsg = fmt.Sprintf("%s: %v", i18n.T("log.check_update_panic"), r)
+		}
+	}()
+	if w.app == nil || w.app.Updater == nil || w.app.Updater.State() == updater.StateUnconfigured {
+		return i18n.T("log.updater_not_configured")
+	}
+	if err := w.app.Updater.CheckAndInstall(context.Background()); err != nil {
+		slog.Warn(i18n.T("log.check_update_failed"), "error", err)
+		return err.Error()
+	}
+	return ""
+}
+
+// OpenReleasePage 打开当前构建发布来源（GitHub / CNB）对应的发布页。
+func (w *ConfigWrapper) OpenReleasePage() error {
+	if w.app == nil {
+		return errors.New("app not ready")
+	}
+	page := githubReleasePage
+	if buildinfo.IsCNB() {
+		page = cnbReleasePage
+	}
+	return w.app.Browser.OpenURL(page)
 }

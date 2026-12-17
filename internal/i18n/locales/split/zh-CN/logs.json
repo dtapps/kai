@@ -154,6 +154,7 @@
   "log.updater_matcher_skip_sig": "  -> 跳过：签名/校验侧车文件",
   "log.updater_matcher_start": "AssetMatcher 开始匹配：平台={{.Plat}} 架构={{.Arch}} 候选资源数={{.Count}}",
   "log.updater_no_asset": "发布 {{.Tag}} 没有适用于 {{.Platform}}/{{.Arch}} 的资产",
+  "log.updater_not_configured": "更新器未初始化或不可用",
   "log.updater_ready": "更新已就绪，即将自动重启安装",
   "log.updater_release_missing_metadata": "release 缺少元数据",
   "log.updater_restart_failed": "重启以安装更新失败",

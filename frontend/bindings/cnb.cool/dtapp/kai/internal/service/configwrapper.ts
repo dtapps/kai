@@ -24,6 +24,15 @@ import * as application$0 from "../../../../../github.com/wailsapp/wails/v3/pkg/
 import * as $models from "./models.js";
 
 /**
+ * CheckUpdate 手动检查更新并安装（设置页「检查更新」按钮，与托盘流程一致）。
+ * 返回空串表示检查/安装流程正常完成（已是最新或更新已就绪）；非空为错误信息，
+ * 由前端弹出对话框展示。
+ */
+export function CheckUpdate(): $CancellablePromise<string> {
+    return $Call.ByID(3663439935);
+}
+
+/**
  * GetAutoStart 返回当前开机自启状态。
  * 状态由 Wails 跨平台 Autostart 管理（不写入 settings.json），与托盘菜单共用同一来源。
  */
@@ -59,6 +68,13 @@ export function GetSystemTheme(): $CancellablePromise<string> {
  */
 export function GetTheme(): $CancellablePromise<string> {
     return $Call.ByID(3923435619);
+}
+
+/**
+ * OpenReleasePage 打开当前构建发布来源（GitHub / CNB）对应的发布页。
+ */
+export function OpenReleasePage(): $CancellablePromise<void> {
+    return $Call.ByID(1114879012);
 }
 
 /**

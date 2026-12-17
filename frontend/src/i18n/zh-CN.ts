@@ -90,6 +90,10 @@ export const zh = {
     updaterAutoRestart: '更新完自动重启',
     updaterAutoRestartHint:
       '更新安装完成后自动重启应用以完成更新；关闭时改为弹出通知，可在托盘菜单「重启并安装更新」手动完成。',
+    updaterCheckNow: '检查更新',
+    updaterChecking: '正在检查更新…',
+    updaterErrorTitle: '检查更新失败',
+    updaterErrorHint: '错误信息：',
     engines: '引擎',
     enginesTitle: '翻译引擎',
     engineList: '引擎列表',
@@ -335,6 +339,7 @@ export const zh = {
     autostartToggleFailed: '[通用] 切换开机自启失败',
     generalSaveHttpLogRetentionFailed: '[通用] 保存请求日志清理设置失败',
     generalSaveUpdaterFailed: '[通用] 保存更新设置失败',
+    openReleasePageFailed: '[通用] 打开更新发布页失败',
     shortcutCheckAccessibilityFailed: '[快捷键] 检测辅助功能授权失败',
     shortcutOpenAccessibilityFailed: '[快捷键] 打开辅助功能设置失败',
     shortcutCheckScreenRecordingFailed: '[快捷键] 检测屏幕录制授权失败',

@@ -308,6 +308,7 @@
   "log.updater_matcher_skip_sig": "  -> skip: signature/checksum sidecar",
   "log.updater_matcher_start": "AssetMatcher matching started: platform={{.Plat}} arch={{.Arch}} candidates={{.Count}}",
   "log.updater_no_asset": "release {{.Tag}} has no asset for {{.Platform}}/{{.Arch}}",
+  "log.updater_not_configured": "Updater is not configured or unavailable",
   "log.updater_ready": "Update ready, restarting to apply",
   "log.updater_release_missing_metadata": "release missing metadata",
   "log.updater_restart_failed": "Failed to restart and apply update",

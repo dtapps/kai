@@ -94,6 +94,10 @@ export const en: Dict = {
     updaterAutoRestart: 'Restart after update',
     updaterAutoRestartHint:
       'Restart the app automatically once the update is installed; when off, a notification is shown and you can finish from the tray menu (Restart & Install Update).',
+    updaterCheckNow: 'Check for updates',
+    updaterChecking: 'Checking for updates…',
+    updaterErrorTitle: 'Update check failed',
+    updaterErrorHint: 'Error details:',
     engines: 'Engines',
     enginesTitle: 'Translation Engines',
     engineList: 'Engine list',
@@ -346,6 +350,7 @@ export const en: Dict = {
     autostartToggleFailed: '[general] Failed to toggle start at login',
     generalSaveHttpLogRetentionFailed: '[general] Failed to save request log cleanup setting',
     generalSaveUpdaterFailed: '[general] Failed to save update settings',
+    openReleasePageFailed: '[general] Failed to open release page',
     shortcutCheckAccessibilityFailed: '[shortcut] Failed to check Accessibility permission',
     shortcutOpenAccessibilityFailed: '[shortcut] Failed to open Accessibility settings',
     shortcutCheckScreenRecordingFailed: '[shortcut] Failed to check Screen Recording permission',

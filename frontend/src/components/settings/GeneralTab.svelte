@@ -4,8 +4,10 @@
   import { userLang } from '../../stores/ui';
   import { themeMode, setTheme } from '../../stores/theme';
   import {
+    CheckUpdate,
     GetAutoStart,
     GetConfig,
+    OpenReleasePage,
     SaveConfig,
     SetAutoStart,
   } from '@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts';
@@ -30,6 +32,9 @@
   let updaterPrerelease = $state(true);
   let updaterAutoRestart = $state(true);
   let updaterInterval = $state(6);
+  // 手动检查更新：进行中禁用按钮；失败时记录错误文案并弹出对话框。
+  let checkingUpdate = $state(false);
+  let updateError = $state<string | null>(null);
 
   const themeOptions = $derived.by<{ mode: ThemeMode; label: string }[]>(() => [
     { mode: THEME.Auto, label: t('settings.themeAuto') },
@@ -188,6 +193,33 @@
       console.error(t('log.generalSaveUpdaterFailed'), err);
     }
   }
+
+  // 检查更新：复用托盘同款后端流程（CheckAndInstall），失败/异常返回错误文案并弹窗。
+  async function checkUpdate() {
+    if (checkingUpdate) return;
+    checkingUpdate = true;
+    try {
+      const err = await CheckUpdate();
+      if (err) updateError = err;
+    } catch (e) {
+      updateError = e instanceof Error ? e.message : String(e);
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+
+  function closeUpdateError() {
+    updateError = null;
+  }
+
+  async function confirmUpdateError() {
+    updateError = null;
+    try {
+      await OpenReleasePage();
+    } catch (e) {
+      console.error(t('log.openReleasePageFailed'), e);
+    }
+  }
 </script>
 
 <header class="mb-8">
@@ -280,7 +312,16 @@
 </div>
 
 <div class="u-card u-card--panel mb-5 p-5">
-  <div class="mb-4 text-sm font-medium">{t('settings.updater')}</div>
+  <div class="mb-4 flex items-center justify-between gap-4">
+    <div class="text-sm font-medium">{t('settings.updater')}</div>
+    <button
+      class="u-btn u-btn--primary shrink-0 px-3 py-1.5 text-xs"
+      onclick={checkUpdate}
+      disabled={checkingUpdate}
+    >
+      {checkingUpdate ? t('settings.updaterChecking') : t('settings.updaterCheckNow')}
+    </button>
+  </div>
 
   <div class="flex items-start justify-between gap-6">
     <div>
@@ -329,3 +370,44 @@
     </label>
   </div>
 </div>
+
+{#if updateError !== null}
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+    role="button"
+    tabindex="0"
+    aria-label={t('common.close')}
+    onclick={(e) => {
+      if (e.target === e.currentTarget) closeUpdateError();
+    }}
+    onkeydown={(e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeUpdateError();
+      }
+    }}
+  >
+    <div
+      class="u-card u-card--panel w-[480px] max-w-[90vw] p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('settings.updaterErrorTitle')}
+    >
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-base font-semibold">{t('settings.updaterErrorTitle')}</h2>
+        <button class="text-sm" onclick={closeUpdateError} aria-label={t('common.close')}>✕</button>
+      </div>
+      <div class="u-muted mb-2 text-xs">{t('settings.updaterErrorHint')}</div>
+      <pre
+        class="mb-4 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{updateError}</pre>
+      <div class="flex justify-end gap-2">
+        <button class="u-btn u-btn--ghost px-4 py-1.5 text-sm" onclick={closeUpdateError}>
+          {t('common.cancel')}
+        </button>
+        <button class="u-btn u-btn--primary px-4 py-1.5 text-sm" onclick={confirmUpdateError}>
+          {t('common.confirm')}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}

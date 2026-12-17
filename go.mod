@@ -18,6 +18,7 @@ require (
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/posthog/posthog-go v1.44.1
+	github.com/posthog/posthog-go/v2 v2.21.1
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261205
 	go.dtapp.net/library/contrib/http_log v1.0.13

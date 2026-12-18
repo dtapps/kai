@@ -1,5 +1,5 @@
 # 推送工作流
-# 
+#
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
 # https://github.com/actions/cache
@@ -27,11 +27,230 @@ concurrency:
   queue: max
 
 jobs:
+  # macOS / Windows：与 release.yml 保持一致，用各自原生 runner（容器对这两个平台不适用），
+  # 每个目标只检查自己的平台（arm64 / amd64）。Linux 目标放在 check-linux。
   check:
-    runs-on: ubuntu-26.04
-    # 直接用公开镜像 ghcr.io/dtapps/golang/wails3:latest（含 Go/Node/pnpm + GTK/WebKit
-    # + wails3/sqlc/golangci-lint/gotestsum 等全部工具链），免去每次重装系统库与 go install。
-    # 公开镜像可匿名拉取，无需本仓库自带的 ci-image.yml / Dockerfile 预构建。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            goos: darwin
+            goarch: arm64
+          - os: macos-26-intel
+            goos: darwin
+            goarch: amd64
+          - os: windows-2025
+            goos: windows
+            goarch: amd64
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
+      # 避免旧缓存把已跟踪脚本（如 resolve-prerelease.sh）恢复成旧版本。
+      - name: 缓存脚本
+        uses: actions/cache@v6
+        with:
+          path: scripts/ci
+          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
+
+      - name: 同步脚本
+        shell: bash
+        run: make fetch-scripts
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+          # 自带缓存与下方手动 actions/cache 的 Go module / Go build 缓存完全重复（缓存模块缓存+编译缓存），
+          # 且只认精确 key、无 restore-keys，依赖变更后冷启动；统一由手动缓存管理（与 Linux 容器 job 一致）。
+          # 注意 setup-go 的 cache 默认即为 true，必须显式 false 才能关闭。
+          cache: false
+          # cache: true
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: latest
+          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启会重复占双份缓存空间。
+          # cache: true
+          # cache_dependency_path: frontend/pnpm-lock.yaml
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*' # 最新 LTS 版本
+          # node-version: 'latest'  # 最新 Current 版本
+          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启（且无 restore-keys）会重复占缓存空间。
+          # cache: pnpm
+          # cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
+      - name: 安装 Wails3
+        uses: dtapps/golang@main
+        with:
+          framework: wails3
+          tools: govulncheck
+          setup-only: true
+          cache: true
+
+      - name: 安装 golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          install-only: true
+          skip-cache: false
+          skip-save-cache: false
+
+      - name: 安装 sqlc
+        uses: sqlc-dev/setup-sqlc@v5
+        with:
+          sqlc-version: '1.31.1'
+
+      # 注意：setup-go 不会注入 GOMODCACHE / GOCACHE 环境变量（仅注入 GOPATH 等），
+      # 故 path 必须用确定表达式（HOME + 默认 GOPATH/pkg/mod），不能写 ${{ env.GOMODCACHE }}。
+      # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
+      - name: 缓存 Go module
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/go/pkg/mod', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-mod-
+
+      # Windows GOCACHE 路径：%LocalAppData%\go-build
+      - name: 缓存 Go build 缓存（Windows）
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}\\AppData\\Local\\go-build', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # macOS GOCACHE 路径：~/Library/Caches/go-build
+      - name: 缓存 Go build 缓存（macOS）
+        if: runner.os == 'macOS'
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/Library/Caches/go-build', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
+      # 写入 $GITHUB_ENV 供下方缓存步骤引用。
+      - name: 获取 pnpm store 目录
+        id: pnpm-store
+        shell: bash
+        run: |
+          STORE_DIR=$(pnpm config get store-dir)
+          echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
+
+      - name: 缓存 pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ matrix.goarch }}-
+
+      # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
+      # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
+      # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里（依赖 node），GitHub 与 CNB 共用同一份。
+      - name: 下载 Swift 桥接库
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/fetch-swiftbridge.sh
+
+      - name: 下载 Go 依赖
+        shell: bash
+        run: make deps-go
+
+      - name: 安装前端依赖
+        shell: bash
+        run: make deps-node
+
+      - name: 生成 sqlc 代码
+        shell: bash
+        run: make sqlc
+
+      - name: 合并所有 i18n 拆分文件到主文件
+        shell: bash
+        run: make i18n
+
+      - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        shell: bash
+        run: mkdir -p frontend/dist && touch frontend/dist/index.html
+
+      # - name: 格式化/修复项目
+      #   shell: bash
+      #   run: make format
+
+      - name: 运行 Go 静态检查
+        shell: bash
+        run: make check-go-vet
+
+      - name: 运行 Go lint 扫描
+        shell: bash
+        run: make check-go-lint
+
+      - name: 运行 Go fix 问题
+        shell: bash
+        run: make check-go-fix
+
+      - name: 运行 Go 单元测试
+        shell: bash
+        run: make check-go-test
+
+      - name: 运行 Go 依赖漏洞检查
+        shell: bash
+        run: make check-go-vuln
+
+      - name: 同步前端依赖 (确保环境一致)
+        shell: bash
+        run: make check-node-install
+
+      - name: 检查前端安全漏洞 (仅高危阻断)
+        shell: bash
+        run: make check-node-audit
+
+      - name: 检查前端过时依赖
+        shell: bash
+        run: make check-node-outdated
+
+      - name: 检测前端未使用的依赖 (knip)
+        shell: bash
+        run: make check-node-knip
+
+      - name: 运行前端单元测试
+        shell: bash
+        run: make check-node-vitest
+
+  # Linux：与 release.yml 的 build-linux 一致，使用统一 CI 镜像（含 Go/Node/pnpm +
+  # GTK/WebKit + 全部 Go 工具链），按 amd64 / arm64 两个目标并行检查。
+  check-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-26.04-arm
+            goos: linux
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
     container:
       image: ghcr.io/dtapps/golang/wails3:latest
       env:
@@ -52,108 +271,101 @@ jobs:
         shell: bash
         run: make fetch-scripts
 
-      # 容器镜像已预装 Go 工具链（GOPATH=/go，工具在 /go/bin 且已在 PATH），
-      # 这里把路径常量写入 $GITHUB_ENV，供后续 make 步骤的 GOPATH/GOBIN 引用。
-      # 无需再 apt 装 GTK/WebKit、setup-go/node、make tool-deps——镜像里都已就绪。
-      - name: 设置 Go 工具链目录
-        shell: bash
-        run: |
-          echo "GO_PATH_DIR=/go" >> "$GITHUB_ENV"
-          echo "GO_BIN_DIR=/go/bin" >> "$GITHUB_ENV"
-
-      # 缓存 Go module 下载（GOMODCACHE），让 go mod download / go install
-      # 命中已下载模块，避免重复从 proxy 拉取。镜像内 GOPATH=/go。
+      # 镜像内 GOPATH=/go、工具在 /go/bin 且已在 PATH，缓存路径按容器内实际目录写。
+      # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
       - name: 缓存 Go module
         uses: actions/cache@v6
         with:
-          path: ${{ env.GO_PATH_DIR }}/pkg/mod
-          key: ${{ runner.os }}-go-mod-${{ hashFiles('**/go.sum') }}
+          path: /go/pkg/mod
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-mod-${{ hashFiles('go.sum') }}
           restore-keys: |
-            ${{ runner.os }}-go-mod-
+            ${{ runner.os }}-${{ matrix.goarch }}-go-mod-
 
-      # 缓存 Go 编译缓存（~/.cache/go-build），避免每次全量重编。
       - name: 缓存 Go build 缓存
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/.cache/go-build', env.HOME) }}
-          key: ${{ runner.os }}-go-build-${{ hashFiles('**/go.sum') }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
           restore-keys: |
-            ${{ runner.os }}-go-build-
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
 
-      # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
+      # 动态取 pnpm 实际 store 目录（容器内 HOME 为 /github/home，写死 /root 会 Miss），
       # 写入 $GITHUB_ENV 供下方缓存步骤引用。
       - name: 获取 pnpm store 目录
         id: pnpm-store
         shell: bash
-        run: echo "PNPM_STORE_DIR=$(pnpm config get store-dir)" >> "$GITHUB_ENV"
+        run: |
+          STORE_DIR=$(pnpm config get store-dir)
+          echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
 
-      # 自定义缓存 pnpm store，按 lockfile hash 命中，pnpm install 命中后跳过从 registry 下载。
       - name: 缓存 pnpm store
         uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_DIR }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
           restore-keys: |
-            pnpm-${{ runner.os }}-
+            pnpm-${{ runner.os }}-${{ matrix.goarch }}-
 
-      - name: 安装全部 Go 依赖
+      - name: 下载 Go 依赖
+        shell: bash
         run: make deps-go
 
-      - name: 安装全部前端依赖
+      - name: 安装前端依赖
+        shell: bash
         run: make deps-node
 
-      # - name: 生成 Wails TypeScript 绑定
-      #   run: make bindings
-
-      # - name: 生成图标资源
-      #   run: make icons
-
-      # - name: 同步版本号/应用名到构建资源
-      #   run: make build-assets
-
       - name: 生成 sqlc 代码
+        shell: bash
         run: make sqlc
 
       - name: 合并所有 i18n 拆分文件到主文件
+        shell: bash
         run: make i18n
 
-      # main.go 用 `//go:embed all:frontend/dist` 嵌入前端构建产物；该目录被 .gitignore 忽略、
-      # 不进仓库，且检查类 CI 不执行 pnpm build，因此全新检出时不存在，会导致 go fix / go build /
-      # golangci-lint / go test 编译 main 包时因找不到嵌入目录而报
-      # `pattern all:frontend/dist: no matching files found`。这里创建占位目录（含一个文件让
-      # embed 的 all: 模式能匹配），仅用于让编译通过，不构建真实前端。
       - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        shell: bash
         run: mkdir -p frontend/dist && touch frontend/dist/index.html
 
       # - name: 格式化/修复项目
+      #   shell: bash
       #   run: make format
 
       - name: 运行 Go 静态检查
+        shell: bash
         run: make check-go-vet
 
       - name: 运行 Go lint 扫描
+        shell: bash
         run: make check-go-lint
 
       - name: 运行 Go fix 问题
+        shell: bash
         run: make check-go-fix
 
       - name: 运行 Go 单元测试
+        shell: bash
         run: make check-go-test
 
       - name: 运行 Go 依赖漏洞检查
+        shell: bash
         run: make check-go-vuln
 
       - name: 同步前端依赖 (确保环境一致)
+        shell: bash
         run: make check-node-install
 
       - name: 检查前端安全漏洞 (仅高危阻断)
+        shell: bash
         run: make check-node-audit
 
       - name: 检查前端过时依赖
+        shell: bash
         run: make check-node-outdated
 
       - name: 检测前端未使用的依赖 (knip)
+        shell: bash
         run: make check-node-knip
 
       - name: 运行前端单元测试
+        shell: bash
         run: make check-node-vitest

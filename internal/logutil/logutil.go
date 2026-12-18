@@ -266,6 +266,19 @@ func (fw *FrontendWriter) rotateIfNeeded() error {
 	return nil
 }
 
+// Close 关闭前端日志文件句柄，幂等。
+// Windows 上未关闭的句柄会阻止删除/清理该文件，退出与测试清理前都应调用。
+func (fw *FrontendWriter) Close() error {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	if fw.file != nil {
+		err := fw.file.Close()
+		fw.file = nil
+		return err
+	}
+	return nil
+}
+
 // Write 实现 io.Writer：复用 logutil 的滚动清理逻辑（与 Rotator 共享压缩/清理）。
 func (fw *FrontendWriter) Write(p []byte) (int, error) {
 	fw.mu.Lock()

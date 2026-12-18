@@ -294,6 +294,7 @@ func TestFrontendWriterBasics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewFrontendWriter 失败: %v", err)
 	}
+	t.Cleanup(func() { _ = fw.Close() })
 	if fw.Handler() == nil {
 		t.Fatal("Handler() 不应为 nil")
 	}
@@ -344,6 +345,7 @@ func TestFrontendWriterRotatesStaleLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewFrontendWriter 失败: %v", err)
 	}
+	t.Cleanup(func() { _ = fw.Close() })
 
 	if fw.Handler() == nil {
 		t.Fatal("滚动后 handler 不应为 nil")
@@ -360,6 +362,7 @@ func TestFrontendLogServiceLevels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewFrontendWriter 失败: %v", err)
 	}
+	t.Cleanup(func() { _ = fw.Close() })
 	svc := NewFrontendLogService(fw)
 
 	// 四种等级都要能落盘（debug 依赖级别放行）。

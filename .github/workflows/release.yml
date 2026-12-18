@@ -208,22 +208,28 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
-          cache: true
+          # 自带缓存与下方手动 actions/cache 的 Go module / Go build 缓存完全重复（缓存模块缓存+编译缓存），
+          # 且只认精确 key、无 restore-keys，依赖变更后冷启动；统一由手动缓存管理（与容器 job 一致）。
+          # 注意 setup-go 的 cache 默认即为 true，必须显式 false 才能关闭。
+          cache: false
+          # cache: true
 
       - name: 安装 pnpm
         uses: pnpm/action-setup@v6
         with:
           version: latest
-          cache: true
-          cache_dependency_path: frontend/pnpm-lock.yaml
+          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启会重复占双份缓存空间。
+          # cache: true
+          # cache_dependency_path: frontend/pnpm-lock.yaml
 
       - name: 安装 Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*' # 最新 LTS 版本
           # node-version: 'latest'  # 最新 Current 版本
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启（且无 restore-keys）会重复占缓存空间。
+          # cache: pnpm
+          # cache-dependency-path: frontend/pnpm-lock.yaml
 
       # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
       - name: 安装 Wails3
@@ -318,9 +324,11 @@ jobs:
         run: bash scripts/fetch-swiftbridge.sh
 
       - name: 下载 Go 依赖
+        shell: bash
         run: make deps-go
 
       - name: 安装前端依赖
+        shell: bash
         run: make deps-node
 
       # 环境检查：wails3 doctor 仅做环境体检，不影响实际编译/打包，故允许失败不阻断构建。
@@ -497,9 +505,11 @@ jobs:
         run: bash scripts/fetch-swiftbridge.sh
 
       - name: 下载 Go 依赖
+        shell: bash
         run: make deps-go
 
       - name: 安装前端依赖
+        shell: bash
         run: make deps-node
 
       # 环境检查：wails3 doctor 仅做环境体检，不影响实际编译/打包，故允许失败不阻断构建。

@@ -49,7 +49,7 @@ func parseHotkey(s string) ([]makc.Key, error) {
 		}
 		k, err := makc.ParseKey(name)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", i18n.T("err.execkey_unknown_key"), name, err)
+			return nil, fmt.Errorf("%s: %w", fmt.Sprintf(i18n.T("err.execkey_unknown_key"), name), err)
 		}
 		keys = append(keys, k)
 	}

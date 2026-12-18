@@ -72,31 +72,31 @@ func GetSelectedText() string {
 	}
 	defer unknown.Release()
 
-	automation := (*IUIAutomation)(unsafe.Pointer(unknown))
+	automation := (*IUIAutomation)(unsafe.Pointer(unknown)) //nolint:gosec // COM 接口指针转换
 	if automation.ElementFromHandle == nil {
 		return ""
 	}
 
 	var element *IUIAutomationElement
-	if automation.ElementFromHandle(uintptr(unsafe.Pointer(automation)), hwnd, &element); element == nil {
+	if automation.ElementFromHandle(uintptr(unsafe.Pointer(automation)), hwnd, &element); element == nil { //nolint:gosec // COM 接口调用约定
 		return ""
 	}
 	defer element.Release()
 
 	var pattern *ole.IUnknown
-	if element.GetCurrentPattern(uintptr(unsafe.Pointer(element)), UIA_TextPatternId, &pattern); pattern == nil {
+	if element.GetCurrentPattern(uintptr(unsafe.Pointer(element)), UIA_TextPatternId, &pattern); pattern == nil { //nolint:gosec // COM 接口调用约定
 		return ""
 	}
 	defer pattern.Release()
 
-	textPattern := (*IUIAutomationTextPattern)(unsafe.Pointer(pattern))
+	textPattern := (*IUIAutomationTextPattern)(unsafe.Pointer(pattern)) //nolint:gosec // COM 接口指针转换
 	if textPattern.GetSelection == nil {
 		return ""
 	}
 
 	var ranges *IUIAutomationTextRange
 	var count int32
-	if textPattern.GetSelection(uintptr(unsafe.Pointer(textPattern)), &ranges, &count); ranges == nil || count == 0 {
+	if textPattern.GetSelection(uintptr(unsafe.Pointer(textPattern)), &ranges, &count); ranges == nil || count == 0 { //nolint:gosec // COM 接口调用约定
 		return ""
 	}
 
@@ -104,7 +104,7 @@ func GetSelectedText() string {
 		return ""
 	}
 	var textPtr *uint16
-	if ranges.GetText(uintptr(unsafe.Pointer(ranges)), -1, &textPtr); textPtr == nil {
+	if ranges.GetText(uintptr(unsafe.Pointer(ranges)), -1, &textPtr); textPtr == nil { //nolint:gosec // COM 接口调用约定
 		return ""
 	}
 	text := ole.UTF16PtrToString(textPtr)
@@ -120,7 +120,7 @@ func currentSelectionOSA() string {
 func currentSelectionPoint() *application.Point {
 	type point struct{ X, Y int32 }
 	var p point
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p))) //nolint:gosec // Win32 API 结构体指针传递
 	return &application.Point{X: int(p.X), Y: int(p.Y)}
 }
 

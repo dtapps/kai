@@ -3,12 +3,15 @@ package engine
 import (
 	"context"
 	"crypto/md5"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,11 +80,21 @@ type baiduResponse struct {
 	ErrorMsg  string `json:"error_msg"`
 }
 
+// newBaiduSalt 生成每次请求都不同的 salt。
+// 不能只用 time.Now().UnixNano()：Windows 上时间粒度粗，连续调用可能拿到同一值。
+func newBaiduSalt() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return strconv.FormatUint(binary.BigEndian.Uint64(b[:]), 10)
+	}
+	return strconv.FormatInt(time.Now().UnixNano(), 10)
+}
+
 func (b *baiduTranslator) Translate(ctx context.Context, req model.TranslateRequest) (*model.TranslateResult, error) {
 	if b.appID == "" || b.appKey == "" {
 		return nil, ErrAPIKey
 	}
-	salt := fmt.Sprintf("%d", time.Now().UnixNano())
+	salt := newBaiduSalt()
 	signRaw := b.appID + req.Text + salt + b.appKey
 	sum := md5.Sum([]byte(signRaw))
 	sign := hex.EncodeToString(sum[:])

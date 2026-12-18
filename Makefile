@@ -89,8 +89,8 @@ swift-build: ## 手动编译 Swift 桥接动态库（libkai_bridge.dylib，含�
 code-generate: sqlc i18n swift-build ##  代码生成 sqlc i18n swift
 
 dev: ## 运行 Wails 开发模式
-	wails3-wake-cli govar set internal/buildinfo/version.go Version=0.0.0
-	wails3-wake-cli set 'build.ldflags=["-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)", "-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)"]'
+	wails3-wake-cli govar set '$(WAKE_VERSION_FILE)' '$(WAKE_VERSION_SYMBOL)=0.0.0'
+	wails3-wake-cli set build.ldflags="['$(WAILS3_LDFLAGS)']" --check
 	$(WAKE_ENV) wails3 dev -port $(PORT)
 
 # ==================== 构建打包 ====================
@@ -109,6 +109,9 @@ WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
 # wails.yaml 里包含全部发布目标的 profile（向导生成的 setup 可直接用）。
 WAKE_PROFILE ?= setup
 
+# Wake 工作区根目录。
+WAKE_BUILD_DIR ?= .wails/build
+
 # 当前主机目标，由 go env 推导；可用 WAKE_HOST_TARGET=darwin/amd64 覆盖。
 WAKE_HOST_TARGET ?= $(shell go env GOOS)/$(shell go env GOARCH)
 
@@ -117,6 +120,10 @@ WAKE_HOST_FORMATS ?= $(if $(filter darwin,$(shell go env GOOS)),dmg)
 
 # 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
 WAKE_OUTPUT ?= bin
+
+# 与 wails.yaml 的 project.version_file / project.version_symbol 保持一致。
+WAKE_VERSION_FILE ?= internal/buildinfo/version.go
+WAKE_VERSION_SYMBOL ?= Version
 
 # ===== 版本变量块（原样复制，不要改）=====
 
@@ -137,23 +144,23 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
 
 # 传给 goreleaser 与版本脚本的环境变量（.Env 只认真实环境变量名）。
-GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)'
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)' WAKE_PROFILE='$(WAKE_PROFILE)' WAKE_BUILD_DIR='$(WAKE_BUILD_DIR)'
 
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
-# 注入 internal/buildinfo 的构建期变量：wails.yaml 的 build.ldflags 必须是一个字符串列表，
-# 所以这里直接写成 YAML 流式序列，由 wails3-wake-cli 解析后写入。
-# 值里不能带空格（token / 版本号均不含空格）。
+# 注入 internal/buildinfo 的构建期变量：整串就是一个 -ldflags 参数，多个 -X 用空格分隔，
+# 值里不要带空格和单引号；wake-build 会把它写成 build.ldflags 的单元素列表（Wake 要求数组）。
+# REPO_SOURCE 由流水线传入（github / cnb），是升级源的唯一依据；为空时按 GitHub 源处理。
 BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
-WAILS3_LDFLAGS ?= ["-X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN)", "-X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN)", "-X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE)", "-X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN)", "-X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID)", "-X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)"]
+WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) -X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) -X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE) -X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) -X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID) -X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)
 
 GORELEASER_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=
 
 # ===== 打包目标 =====
 
-.PHONY: wake-build wake-build-local wake-check wake-plan goreleaser-release goreleaser-snapshot
+.PHONY: wake-build wake-build-local wake-check wake-plan goreleaser-release goreleaser-snapshot goreleaser-single-release goreleaser-single-snapshot
 
 # 流水线（.github/workflows / .cnb/workflows）都会显式传 CI=true；
 WAKE_CHECKS ?= $(if $(filter true,$(CI)),0,1)
@@ -167,19 +174,20 @@ wake-plan: ## 只预览当前主机目标的构建计划（--plan，不改文件
 	else \
 		$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS)) --plan; \
 	fi
+
 # 只打包当前系统与架构，避开 setup profile 中其他平台的签名凭据校验。
 wake-build-local: ## 打包当前主机目标（darwin/arm64 出 dmg），产物在 bin/
 	$(WAKE_ENV) wails3 build --targets $(WAKE_HOST_TARGET) $(if $(WAKE_HOST_FORMATS),--formats $(WAKE_HOST_FORMATS))
 
 # 1) 用 wails3-wake-cli 把版本写进 internal/buildinfo/version.go（wails.yaml 用 version_file / version_symbol 读取）；
 # 2) 用 wails3-wake-cli 把 WAILS3_LDFLAGS 写进 build.ldflags（保留注释与顺序）；
-# 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
+# 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)（聚合 profile 在 <os>-<arch>/ 下，单目标 profile 平铺）。
 wake-build:
-	wails3-wake-cli govar set internal/buildinfo/version.go Version='$(GORELEASER_RAW_VERSION)'
+	wails3-wake-cli govar set '$(WAKE_VERSION_FILE)' '$(WAKE_VERSION_SYMBOL)=$(GORELEASER_RAW_VERSION)'
 	@if [ -n '$(WAILS3_LDFLAGS)' ]; then \
-		wails3-wake-cli set 'build.ldflags=$(WAILS3_LDFLAGS)'; \
+		wails3-wake-cli set build.ldflags="['$(WAILS3_LDFLAGS)']" --check; \
 	else \
-		echo '没有 WAILS3_LDFLAGS，跳过 build.ldflags'; \
+		printf '%s\n' '没有 WAILS3_LDFLAGS，跳过 build.ldflags'; \
 	fi
 	$(WAKE_ENV) wails3 build '$(WAKE_PROFILE)'
 
@@ -190,6 +198,14 @@ goreleaser-snapshot: wake-build
 # 发布构建（CI 需传 GORELEASER_CURRENT_TAG 或 VERSION）
 goreleaser-release: wake-build
 	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
+
+# 单目标快照构建（配 WAKE_PROFILE=<os>-<arch> 与 .goreleaser-single.yaml）
+goreleaser-single-snapshot: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --snapshot --clean --skip=validate --config .goreleaser-single.yaml $(GORELEASER_EXTRA_ARGS)
+
+# 单目标发布构建（CI 需传 WAKE_PROFILE 与 GORELEASER_CURRENT_TAG 或 VERSION）
+goreleaser-single-release: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --clean --skip=validate --config .goreleaser-single.yaml $(GORELEASER_EXTRA_ARGS)
 
 # ==================== 其他 ====================
 
@@ -321,6 +337,10 @@ LINT_ENV = CGO_ENABLED=0
 # 定义 Lint 过程中需要激活的 Go Build Tags
 LINT_TAGS = purego
 
+# Go 静态检查扫描范围：排除 scripts/goreleaser（package-*.go 是三个独立 go run 脚本，
+# 同目录都声明 package main，按 ./... 扫描会报 main/repeated 声明）。
+GO_CHECK_SCAN = . ./internal/...
+
 # Lint 扫描的目标平台，默认当前平台；CI 通过 LINT_PLATFORMS=... 覆盖为全平台
 LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
 
@@ -328,7 +348,7 @@ LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
 .PHONY: check-go-vet
 check-go-vet: ## 运行 Go 静态检查
 	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false ./...
+	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
 
 .PHONY: check-go-lint
 check-go-lint: ## 运行 Go lint 扫描
@@ -338,23 +358,23 @@ check-go-lint: ## 运行 Go lint 扫描
 		arch=$$(echo $$os_arch | cut -d'/' -f2); \
 		echo "  -> $$os 平台 ($$arch)"; \
 		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint fmt; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint run --build-tags $(LINT_TAGS); \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint run --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN); \
 	done
 
 .PHONY: check-go-fix
 check-go-fix: ## 运行 Go fix 问题
 	@echo "[Check] -> 运行 Go fix 问题 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) golangci-lint run --fix --build-tags $(LINT_TAGS)
+	$(LINT_ENV) golangci-lint run --fix --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN)
 
 .PHONY: check-go-test
 check-go-test: ## 运行 Go 单元测试
 	@echo "[Check] -> 运行 Go 单元测试 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) go test -tags=$(LINT_TAGS) $(GO_COVER_TEST_FLAGS) $(GO_COVER_SCAN)
+	$(LINT_ENV) go test -tags=$(LINT_TAGS) $(GO_COVER_TEST_FLAGS) $(GO_CHECK_SCAN)
 
 .PHONY: check-go-vuln
 check-go-vuln: ## 运行 Go 依赖漏洞检查
 	@echo "[Check] -> 运行 Go 依赖漏洞检查 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) govulncheck -tags=$(LINT_TAGS) -scan=package -show verbose ./...
+	$(LINT_ENV) govulncheck -tags=$(LINT_TAGS) -scan=package -show verbose $(GO_CHECK_SCAN)
 
 .PHONY: check-go
 check-go: check-go-vet check-go-lint check-go-fix check-go-test check-go-vuln ## 检查后端项目
@@ -505,7 +525,7 @@ junit-node: ## 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝�
 .PHONY: fetch-scripts
 fetch-scripts: ## 同步 CI 模板脚本（缺失下载，sha256 不同则更新）
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh
+	sh scripts/ci/fetch-scripts.sh --with wails3
 
 .PHONY: update-fetch-scripts
 update-fetch-scripts: ## 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）

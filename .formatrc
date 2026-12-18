@@ -16,7 +16,9 @@ YAML_TARGETS=(
   ".github"
   ".cnb.yml"
   ".golangci.yml"
+  ".goreleaser-single.yaml"
   ".goreleaser.yaml"
+  "frontend/pnpm-workspace.yaml"
   "wails.yaml"
 )
 YAML_EXCLUDES=(

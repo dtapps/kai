@@ -18,8 +18,8 @@
 #   sh scripts/ci/fetch-scripts.sh --with release     # 额外拉发布脚本（generate-*.sh）
 #   sh scripts/ci/fetch-scripts.sh --with skill       # 额外拉 skill 版本号同步脚本
 #   sh scripts/ci/fetch-scripts.sh --with fpk         # 额外拉 fpk 打包脚本
-#   sh scripts/ci/fetch-scripts.sh --with wails3      # 兼容占位：wails3 脚本已移除，改用 wails3-wake-cli
-#   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 fpk 脚本（wails3 分组已空）
+#   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本（scripts/goreleaser/package-*.go）
+#   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 goreleaser 打包脚本（fpk + wails3）
 #   sh scripts/ci/fetch-scripts.sh --with release,fpk # 逗号分隔可组合，也可重复 --with
 #   sh scripts/ci/fetch-scripts.sh delete-release.sh  # 只处理指定脚本（可多个，也可写全路径）
 #
@@ -62,10 +62,10 @@
 #   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
 #   skill       额外下载 scripts/ci/sync-skill-version.sh（同步 skills/*/SKILL.md 的 version）
 #   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
-#   wails3      兼容占位：wails3 skill 已移除 scripts/，版本与 ldflags 改由 wails3-wake-cli
-#               直接写 wails.yaml；该分组不下载任何文件，保留名称只为兼容既有 CI 命令
-#   goreleaser  等价于 fpk + wails3（wails3 分组为空，实际只拉 fpk）
-# 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk 脚本
+#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/package-linux.go、package-darwin.go、
+#               package-windows.go → scripts/goreleaser/package-linux.go、package-darwin.go、package-windows.go
+#   goreleaser  等价于 fpk + wails3
+# 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
 #       只能从四个仓库源取；四个仓库源全不可达时该项会失败，基础清单不受影响。
 #
 # 环境变量：
@@ -160,10 +160,13 @@ skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh:scripts/gorelea
 EOF
 }
 
-# wails3 skill 不再附带脚本：版本与 ldflags 由 wails3-wake-cli 直接写 wails.yaml。
-# 保留空分组只为兼容 --with wails3 / --with goreleaser 的既有调用。
+# wails3 skill 的打包脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
 group_wails3() {
-  :
+  cat <<'EOF'
+skills/goreleaser-packaging-spec-wails3/scripts/package-linux.go:scripts/goreleaser/package-linux.go
+skills/goreleaser-packaging-spec-wails3/scripts/package-darwin.go:scripts/goreleaser/package-darwin.go
+skills/goreleaser-packaging-spec-wails3/scripts/package-windows.go:scripts/goreleaser/package-windows.go
+EOF
 }
 
 # 分组顺序固定，与 --with 的传入顺序无关，便于 --list 输出稳定

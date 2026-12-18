@@ -1,10 +1,13 @@
 # 发布工作流
 #
-# 定时或手动触发，在单个 ubuntu-26.04 runner（ghcr.io/dtapps/golang/wails3:latest 统一镜像，
-# 自带 go / pnpm / node / wails3 / task / nsis）上用 Wake（WAILS_EXP_USE_WAKE=1 WAILS_PUREGO=1
-# wails3 build setup）
-# 交叉打包全部 6 个桌面目标（darwin / windows / linux × arm64 / amd64，purego 纯 Go 无 CGO），
-# 并发布 GitHub Release。签名暂未接入（wails.yaml profiles.setup 各 target sign: false），后续再补。
+# 定时或手动触发。构建按「目标」拆成 6 个并行 job（darwin / windows / linux × arm64 / amd64）：
+# macOS / Windows 用各自的原生 runner（容器对这两个平台不适用），Linux 用
+# ghcr.io/dtapps/golang/wails3:latest 统一镜像。每个 job 只打包自己的目标，命令统一走
+# WAKE_PROFILE=<profile> make wake-build，profile 取自 wails.yaml profiles 里与目标同名的条目，
+# purego 纯 Go 无 CGO。各目标产物再由单个 package job 交给 GoReleaser 汇总成 release/
+# 与完整的 SHA256SUMS，最后发布 GitHub Release。
+#
+# 签名私钥不入库（见 .gitignore 的 signing/ 段），各 job 构建前用 Secrets 的 Base64 还原。
 #
 # GitHub 侧版本号由 dtapps/release-version-action 解析与校验，规则如下：
 #   1.2.3                    -> 正式版，Release 不勾选 prerelease
@@ -100,12 +103,13 @@ jobs:
           fetch_tags: true
           allow_existing_nightly: true
 
-  # 生成发布参数（发布标题）；版本解析结果直接复用 version-gate。
+  # 生成构建与发布参数（commit_sha / 发布标题）；版本解析结果直接复用 version-gate。
   prepare:
     needs: version-gate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     outputs:
+      commit_sha: ${{ steps.gen.outputs.commit_sha }}
       version: ${{ needs['version-gate'].outputs.version }}
       version_base: ${{ needs['version-gate'].outputs.version_base }}
       version_pkg: ${{ needs['version-gate'].outputs.version_pkg }}
@@ -137,6 +141,7 @@ jobs:
           fi
 
           {
+            echo "commit_sha=$(git rev-parse HEAD)"
             echo "version=${VERSION}"
             echo "tag=${TAG}"
             echo "prerelease=${PRERELEASE}"
@@ -144,12 +149,436 @@ jobs:
             echo "release_title=${RELEASE_TITLE}"
           } >> "$GITHUB_OUTPUT"
 
-  # Wake 单机交叉打包：purego（CGO_ENABLED=0）下 ubuntu-26.04 一个 runner 即可产出全部 6 个桌面目标，
-  # 不再需要 macOS / Windows 原生 runner。构建跑在组织统一镜像里（自带 go / pnpm / node /
-  # wails3 / task / nsis），SQLite 默认 modernc（纯 Go，internal/sqlite 的 !sqlite_mattn 文件），
-  # 全程无 CGO。
+  # macOS / Windows：只能用各自的原生 runner（容器对这两个平台不适用），沿用旧 workflow 的
+  # 原生环境 + setup-go / pnpm / setup-node / dtapps/golang 安装步骤；打包命令换成新的
+  # WAKE_PROFILE=<profile> make wake-build（wails.yaml profiles 里与目标同名的 profile）。
+  # 每个 job 只构建自己的目标：安装包落 bin/<os>-<arch>/，升级器载荷落
+  # .wails/build/setup/<os>-<arch>/artifacts/，由后面的 package job 统一交给 GoReleaser。
   build:
     needs: [version-gate, prepare]
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            profile: darwin-arm64
+            goos: darwin
+            goarch: arm64
+          - os: macos-26-intel
+            profile: darwin-amd64
+            goos: darwin
+            goarch: amd64
+          - os: windows-2025
+            profile: windows-amd64
+            goos: windows
+            goarch: amd64
+          - os: windows-11-arm
+            profile: windows-arm64
+            goos: windows
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
+
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Makefile 的 WAKE_PROFILE：只构建本 job 对应的目标
+      WAKE_PROFILE: ${{ matrix.profile }}
+
+    steps:
+      # 检出代码（必须在版本号生成之前）
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
+      # 避免旧缓存把已跟踪脚本恢复成旧版本。
+      - name: 缓存脚本
+        uses: actions/cache@v6
+        with:
+          path: scripts/ci
+          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
+
+      - name: 同步脚本
+        shell: bash
+        run: make fetch-scripts
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: latest
+          cache: true
+          cache_dependency_path: frontend/pnpm-lock.yaml
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*' # 最新 LTS 版本
+          # node-version: 'latest'  # 最新 Current 版本
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
+      - name: 安装 Wails3
+        uses: dtapps/golang@main
+        with:
+          framework: wails3
+          setup-only: true
+          cache: true
+
+      # Windows 打包用的 makensis。
+      - name: 安装 NSIS
+        if: runner.os == 'Windows'
+        uses: nsis-dev/setup-nsis@v1.2.1
+
+      - name: 安装 go-task
+        uses: go-task/setup-task@v2.2.0
+        with:
+          version: 3.x
+
+      - name: 安装 GoReleaser
+        uses: goreleaser/goreleaser-action@v7.3.0
+        with:
+          install-only: true
+          version: latest
+
+      # 注意：setup-go 不会注入 GOMODCACHE / GOCACHE 环境变量（仅注入 GOPATH 等），
+      # 故 path 必须用确定表达式（HOME + 默认 GOPATH/pkg/mod），不能写 ${{ env.GOMODCACHE }}。
+      # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
+      - name: 缓存 Go module
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/go/pkg/mod', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-mod-
+
+      # Windows GOCACHE 路径：%LocalAppData%\go-build
+      - name: 缓存 Go build 缓存（Windows）
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}\\AppData\\Local\\go-build', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # macOS GOCACHE 路径：~/Library/Caches/go-build
+      - name: 缓存 Go build 缓存（macOS）
+        if: runner.os == 'macOS'
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/Library/Caches/go-build', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
+      # 写入 $GITHUB_ENV 供下方缓存步骤引用。
+      - name: 获取 pnpm store 目录
+        id: pnpm-store
+        shell: bash
+        run: |
+          STORE_DIR=$(pnpm config get store-dir)
+          echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
+
+      - name: 缓存 pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ matrix.goarch }}-
+
+      # 缓存 Wake 工作区（.wails）：generated 绑定、build 产物与索引，跨构建复用可省编译时间。
+      - name: 缓存 Wake 工作区
+        uses: actions/cache@v6
+        with:
+          path: .wails
+          key: wails-${{ runner.os }}-${{ matrix.profile }}-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml')
+            }}
+          restore-keys: |
+            wails-${{ runner.os }}-${{ matrix.profile }}-
+
+      # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
+      # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
+      # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里（依赖 node），GitHub 与 CNB 共用同一份。
+      - name: 下载 Swift 桥接库
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/fetch-swiftbridge.sh
+
+      - name: 下载 Go 依赖
+        run: make deps-go
+
+      - name: 安装前端依赖
+        run: make deps-node
+
+      # 环境检查：wails3 doctor 仅做环境体检，不影响实际编译/打包，故允许失败不阻断构建。
+      - name: 检查构建环境
+        continue-on-error: true
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: wails3 doctor
+
+      # 签名私钥不入库（见 .gitignore 的 signing/ 段），构建前用 Secrets 里的 Base64 还原。
+      # wails.yaml 的 signing 按 platform 读取对应文件，故每个目标都还原。
+      - name: 恢复签名密钥
+        shell: bash
+        env:
+          WINDOWS_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          LINUX_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p signing
+
+          printf '%s' "$WINDOWS_PFX" | base64 -d > signing/windows.pfx
+          printf '%s' "$LINUX_KEY" | base64 -d > signing/linux-private-key.asc
+
+          chmod 600 signing/windows.pfx signing/linux-private-key.asc
+
+      # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览构建计划。
+      # 二者都不改文件，失败即阻断，避免把错误配置带进打包。
+      - name: 校验 wails 配置
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-check
+
+      - name: 预览构建计划
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-plan
+
+      # 只打包本 job 的 profile：wake-build 先用 wails3-wake-cli 把版本号与 ldflags 写入
+      # wails.yaml，再 WAILS_EXP_USE_WAKE=1 wails3 build <profile> 产出该目标的安装包与载荷。
+      # VERSION / REPO_SOURCE 走 env：Makefile 用 `VERSION ?=` 与 $(REPO_SOURCE) 读取，
+      # 环境变量即可生效（仓库的 .env 已被 gitignore，CI 工作区里不存在，不会覆盖）。
+      - name: Wake 打包（${{ matrix.profile }}）
+        shell: bash
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+          VERSION: ${{ needs.prepare.outputs.tag }}
+          REPO_SOURCE: github
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
+          POSTHOG_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
+          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
+          # 签名密码：wails.yaml 的 signing.credential 按变量名读取
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          LINUX_SIGNING_PASSPHRASE: ${{ secrets.LINUX_SIGNING_PASSPHRASE }}
+        run: make goreleaser-single-release
+
+      # 各目标各自生成的 SHA256SUMS 同名，加 os-arch 后缀避免 package job 合并时互相覆盖。
+      - name: 重命名校验和
+        shell: bash
+        run: mv dist/SHA256SUMS dist/SHA256SUMS-${{ matrix.goos }}-${{ matrix.goarch }}
+
+      # 上传本目标已打好的 release/ 产物与校验和，供 package job 汇总。
+      - name: 上传产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: wake-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            release/**
+            dist/SHA256SUMS-*
+          if-no-files-found: error
+          retention-days: 1
+
+  build-linux:
+    needs: [version-gate, prepare]
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            profile: linux-amd64
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-26.04-arm
+            profile: linux-arm64
+            goos: linux
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ghcr.io/dtapps/golang/wails3:latest
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Makefile 的 WAKE_PROFILE：只构建本 job 对应的目标
+      WAKE_PROFILE: ${{ matrix.profile }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
+      # 避免旧缓存把已跟踪脚本恢复成旧版本。
+      - name: 缓存脚本
+        uses: actions/cache@v6
+        with:
+          path: scripts/ci
+          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
+
+      - name: 同步脚本
+        shell: bash
+        run: make fetch-scripts
+
+      # 镜像内 GOPATH=/go、工具在 /go/bin 且已在 PATH，缓存路径按容器内实际目录写。
+      # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
+      - name: 缓存 Go module
+        uses: actions/cache@v6
+        with:
+          path: /go/pkg/mod
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-mod-
+
+      - name: 缓存 Go build 缓存
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/.cache/go-build', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # 动态取 pnpm 实际 store 目录（容器内 HOME 为 /github/home，写死 /root 会 Miss），
+      # 写入 $GITHUB_ENV 供下方缓存步骤引用。
+      - name: 获取 pnpm store 目录
+        shell: bash
+        run: |
+          STORE_DIR=$(pnpm config get store-dir)
+          echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
+
+      - name: 缓存 pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ matrix.goarch }}-
+
+      # 缓存 Wake 工作区（.wails）：generated 绑定、build 产物与索引，跨构建复用可省编译时间。
+      - name: 缓存 Wake 工作区
+        uses: actions/cache@v6
+        with:
+          path: .wails
+          key: wails-${{ runner.os }}-${{ matrix.profile }}-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml')
+            }}
+          restore-keys: |
+            wails-${{ runner.os }}-${{ matrix.profile }}-
+
+      # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
+      # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
+      # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里（依赖 node），GitHub 与 CNB 共用同一份。
+      - name: 下载 Swift 桥接库
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/fetch-swiftbridge.sh
+
+      - name: 下载 Go 依赖
+        run: make deps-go
+
+      - name: 安装前端依赖
+        run: make deps-node
+
+      # 环境检查：wails3 doctor 仅做环境体检，不影响实际编译/打包，故允许失败不阻断构建。
+      - name: 检查构建环境
+        continue-on-error: true
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: wails3 doctor
+
+      # 签名私钥不入库（见 .gitignore 的 signing/ 段），构建前用 Secrets 里的 Base64 还原。
+      - name: 恢复签名密钥
+        shell: bash
+        env:
+          WINDOWS_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          LINUX_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p signing
+
+          printf '%s' "$WINDOWS_PFX" | base64 -d > signing/windows.pfx
+          printf '%s' "$LINUX_KEY" | base64 -d > signing/linux-private-key.asc
+
+          chmod 600 signing/windows.pfx signing/linux-private-key.asc
+
+      # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览构建计划。
+      # 二者都不改文件，失败即阻断，避免把错误配置带进打包。
+      - name: 校验 wails 配置
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-check
+
+      - name: 预览构建计划
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+        run: make wake-plan
+
+      # 只打包本 job 的 profile：wake-build 先用 wails3-wake-cli 把版本号与 ldflags 写入
+      # wails.yaml，再 WAILS_EXP_USE_WAKE=1 wails3 build <profile> 产出该目标的安装包与载荷。
+      - name: Wake 打包（${{ matrix.profile }}）
+        shell: bash
+        env:
+          WAILS_EXP_USE_WAKE: '1'
+          WAILS_PUREGO: '1'
+          VERSION: ${{ needs.prepare.outputs.tag }}
+          REPO_SOURCE: github
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
+          POSTHOG_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
+          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
+          # 签名密码：wails.yaml 的 signing.credential 按变量名读取
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          LINUX_SIGNING_PASSPHRASE: ${{ secrets.LINUX_SIGNING_PASSPHRASE }}
+        run: make goreleaser-single-release
+
+      # 各目标各自生成的 SHA256SUMS 同名，加 os-arch 后缀避免 package job 合并时互相覆盖。
+      - name: 重命名校验和
+        shell: bash
+        run: mv dist/SHA256SUMS dist/SHA256SUMS-${{ matrix.goos }}-${{ matrix.goarch }}
+
+      # 上传本目标已打好的 release/ 产物与校验和，供 package job 汇总。
+      - name: 上传产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: wake-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            release/**
+            dist/SHA256SUMS-*
+          if-no-files-found: error
+          retention-days: 1
+
+  # 汇总打包：把 6 个目标上传的 bin/<os>-<arch>/ 与 .wails/build/setup/<os>-<arch>/ 还原回工作区，
+  # 交给 GoReleaser 按契约名复制为 release/CertFlow-<RawVersion>-<os>-<arch>.<ext> 与
+  # release/updater-*，并生成完整的 dist/SHA256SUMS（GoReleaser 原生输出，不另写校验脚本）。
+  package:
+    needs: [version-gate, prepare, build, build-linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     container:
@@ -163,134 +592,21 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
-      # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
-      # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里，GitHub 与 CNB 共用同一份。
-      - name: 下载 Swift 桥接库
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/fetch-swiftbridge.sh
-
-      # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
-      # 避免旧缓存把已跟踪脚本（如 resolve-prerelease.sh）恢复成旧版本。
-      - name: 缓存脚本
-        uses: actions/cache@v6
+      # 还原各目标已打好的 release/ 产物（契约名）与带 os-arch 后缀的 SHA256SUMS。
+      - name: 下载所有构建产物
+        uses: actions/download-artifact@v8
         with:
-          path: scripts/ci
-          key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
+          path: .
+          pattern: wake-*
+          merge-multiple: true
 
-      - name: 同步脚本
-        shell: bash
-        run: make fetch-scripts
-
-      # 镜像内 GOPATH=/go、工具在 /go/bin 且已在 PATH，缓存路径按容器内实际目录写
-      - name: 缓存 Go module
-        uses: actions/cache@v6
-        with:
-          path: /go/pkg/mod
-          key: go-mod-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-
-
-      - name: 缓存 Go build 缓存
-        uses: actions/cache@v6
-        with:
-          path: ${{ format('{0}/.cache/go-build', env.HOME) }}
-          key: go-build-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-
-
-      - name: 缓存 pnpm store
-        uses: actions/cache@v6
-        with:
-          path: /root/.local/share/pnpm/store
-          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-
-
-      # 缓存 Wake 工作区（.wails）：generated 绑定、build 产物与索引，跨构建复用可省交叉打包时间。
-      # key 绑定 wails.yaml / go.sum / 前端锁文件，任一变化就换新缓存，避免命中旧产物。
-      - name: 缓存 Wake 工作区
-        uses: actions/cache@v6
-        with:
-          path: .wails
-          key: wails-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml') }}
-          restore-keys: |
-            wails-
-
-      - name: 下载 Go 依赖
-        run: go mod download
-
-      - name: 安装前端依赖
-        run: pnpm install
-        working-directory: frontend
-
-      # 环境检查：wails3 doctor 仅做环境体检，不影响实际编译/打包，故允许失败不阻断构建。
-      - name: 检查构建环境
-        continue-on-error: true
-        env:
-          WAILS_EXP_USE_WAKE: '1'
-          WAILS_PUREGO: '1'
-        run: wails3 doctor
-
-      # 签名私钥不进仓库（.gitignore 已忽略 signing/ 下的私钥），构建前从 Secrets 还原。
-      # 只还原私钥：公钥 / 证书（windows-cert.crt、linux-public-key.asc）可直接提交。
-      - name: 恢复签名密钥
-        shell: bash
-        env:
-          WINDOWS_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
-          LINUX_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p signing
-          printf '%s' "$WINDOWS_PFX" | base64 --decode > signing/windows.pfx
-          printf '%s' "$LINUX_KEY" | base64 --decode > signing/linux-private-key.asc
-          chmod 600 signing/windows.pfx signing/linux-private-key.asc
-
-      # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览当前主机目标的构建计划。
-      # 二者都不改文件，失败即阻断，避免把错误配置带进全量交叉编译。
-      - name: 校验 wails 配置
-        env:
-          WAILS_EXP_USE_WAKE: '1'
-          WAILS_PUREGO: '1'
-        run: make wake-check
-
-      - name: 预览构建计划
-        env:
-          WAILS_EXP_USE_WAKE: '1'
-          WAILS_PUREGO: '1'
-        run: make wake-plan
-
-      # 打包全部交给 Makefile 的两个目标：
-      #   wake-build  -> scripts/sync-wails3-version.sh 把 tag 去掉 v 后写入 wails.yaml 的
-      #                  project.version，再 WAILS_EXP_USE_WAKE=1 wails3 build setup 交叉产出全部目标；
-      #   goreleaser  -> 清空并重建 release/，把 bin/<os>-<arch>/ 下的安装包按契约名复制为
-      #                  release/Kai-<RawVersion>-<os>-<arch>.<ext>，并生成 dist/SHA256SUMS。
-      # VERSION 走命令行传入，优先级高于 .env，保证用的是版本门禁解析出的 tag。
-      - name: Wake 打包并复制到 release/
-        shell: bash
-        env:
-          WAILS_EXP_USE_WAKE: '1'
-          WAILS_PUREGO: '1'
-          VERSION: ${{ needs.prepare.outputs.tag }}
-          REPO_SOURCE: github
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-          # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
-          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
-          POSTHOG_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
-          # 签名密码：wails.yaml 的 signing.credential 按变量名读取
-          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
-          LINUX_SIGNING_PASSPHRASE: ${{ secrets.LINUX_SIGNING_PASSPHRASE }}
-        run: make goreleaser-release
-
-      # goreleaser 已按 checksum.extra_files 生成 dist/SHA256SUMS；release/ 才是发布目录，这里搬进来。
-      - name: 复制 goreleaser 的 SHA256SUMS
+      # 6 个目标各自已用 make goreleaser-single-release 打包，这里只把各自生成的 SHA256SUMS
+      # 合成一份总表，不再重跑 goreleaser、不重新编译。
+      - name: 合并 SHA256SUMS
         shell: bash
         run: |
           set -euo pipefail
-          cp dist/SHA256SUMS release/SHA256SUMS
+          cat dist/SHA256SUMS-* > release/SHA256SUMS
           ls -lh release/
 
       # release/ 下的文件名已是契约名（Kai-<RawVersion>-<os>-<arch>.<ext>），直接平铺上传。
@@ -302,9 +618,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # 所有平台构建完成后，发布 GitHub Release
+  # 所有平台构建完成、package 汇总出 release/ 后，发布 GitHub Release
   release:
-    needs: [version-gate, build, prepare]
+    needs: [version-gate, build, build-linux, package, prepare]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
 
@@ -319,7 +635,7 @@ jobs:
           ref: ${{ github.sha }}
 
       # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
-      # 避免旧缓存把已跟踪脚本（如 resolve-prerelease.sh）恢复成旧版本。
+      # 避免旧缓存把已跟踪脚本恢复成旧版本。
       - name: 缓存脚本
         uses: actions/cache@v6
         with:
@@ -349,6 +665,7 @@ jobs:
         with:
           mode: release
           version: ${{ needs.prepare.outputs.tag }}
+          commit: ${{ needs.prepare.outputs.commit_sha }}
           stable_url: https://github.com/${{ github.repository }}/releases/latest
           artifact_dir: release
           fetch_tags: false
@@ -463,8 +780,13 @@ jobs:
           if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then
             TITLE="Kai v${VERSION} (${VERSION_TYPE}) 构建完成"
           fi
+          # 提交信息给完整 sha + 可点击链接：短 sha 只用于展示，链接指向 GitHub 上的那次提交
+          COMMIT_SHA="$GITHUB_SHA"
+          COMMIT_SHORT="${GITHUB_SHA:0:7}"
+          COMMIT_URL="https://github.com/${{ github.repository }}/commit/${COMMIT_SHA}"
           DESP="**版本**: \`${VERSION}\`  "$'\n'
           DESP="${DESP}**渠道**: ${CHANNEL}（${VERSION_TYPE}）  "$'\n'
+          DESP="${DESP}**Git 提交**: [${COMMIT_SHORT}](${COMMIT_URL})  "$'\n'
           DESP="${DESP}**GitHub Release**: [${TAG}](${RELEASE_URL})  "$'\n'
 
           echo "推送 ServerChan3 通知: ${TITLE}"

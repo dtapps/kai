@@ -102,6 +102,36 @@ profiles:
       linux/arm64:
         formats: [deb, rpm, archlinux]
         sign: true
+  darwin-arm64:
+    targets:
+      darwin/arm64:
+        formats: [dmg]
+        sign: true
+  darwin-amd64:
+    targets:
+      darwin/amd64:
+        formats: [dmg]
+        sign: true
+  windows-amd64:
+    targets:
+      windows/amd64:
+        formats: [nsis, msix]
+        sign: true
+  windows-arm64:
+    targets:
+      windows/arm64:
+        formats: [nsis, msix]
+        sign: true
+  linux-amd64:
+    targets:
+      linux/amd64:
+        formats: [deb, rpm, archlinux]
+        sign: true
+  linux-arm64:
+    targets:
+      linux/arm64:
+        formats: [deb, rpm, archlinux]
+        sign: true
 packages:
   dmg:
     file_icon: assets/appicon.icns

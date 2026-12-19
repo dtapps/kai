@@ -1,10 +1,13 @@
 package updater
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"log/slog"
 	"net/http"
@@ -78,6 +81,11 @@ type mirrorProvider struct {
 	cnbToken string
 	// assetMatcher 复用 github provider 的平台匹配逻辑。
 	assetMatcher github.AssetMatcher
+	// devNoInstall 为 true 时 Download 照常下载并校验一致性，但以错误结束、不进入安装。
+	// 【临时】仅开发版本（buildinfo.IsDev，Version 为 0.0.0）置为 true：检查更新、下载、
+	// 一致性校验全部照常，只在最后报错停住，避免本地测试时把开发版替换成发布版。
+	// 测试完成后连同 Download 内的 devDigest 分支与 devNoInstallError 一并删除。
+	devNoInstall bool
 }
 
 // newMirrorProvider 基于 github.Config 创建按构建来源（RepoSource）选源的 Provider。
@@ -104,6 +112,7 @@ func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Clie
 		githubToken:  cfg.Token,
 		cnbToken:     strings.TrimSpace(cnbToken),
 		assetMatcher: matcher,
+		devNoInstall: buildinfo.IsDev(),
 	}, nil
 }
 
@@ -635,6 +644,13 @@ func (m *mirrorProvider) Download(ctx context.Context, rel *wailsupdater.Release
 	if rel == nil || rel.Metadata == nil {
 		return fmt.Errorf("%s", i18n.T("log.updater_release_missing_metadata"))
 	}
+	// 【临时】开发版本照常下载并校验一致性，但不安装：框架没有「校验后、安装前」的钩子，
+	// 所以把写入 dst 的数据同步算一份 sha256，下载完成后自行与发布方摘要比对（见 devNoInstallError）。
+	var devDigest hash.Hash
+	if m.devNoInstall {
+		devDigest = sha256.New()
+		dst = io.MultiWriter(dst, devDigest)
+	}
 
 	tag, _ := rel.Metadata["github.release.tag"].(string)
 	file := rel.Artifact.Filename
@@ -685,10 +701,36 @@ func (m *mirrorProvider) Download(ctx context.Context, rel *wailsupdater.Release
 			}
 			continue
 		}
+		if devDigest != nil {
+			return devNoInstallError(rel, devDigest.Sum(nil))
+		}
 		return nil
 	}
 	// 所有下载源均失败。
 	return fmt.Errorf("%s", i18n.T("log.updater_download_all_failed"))
+}
+
+// devNoInstallError 【临时】开发版本下载完成后的收尾：比对 sha256，并把结果包装成错误返回。
+// 无论校验通过与否都返回错误，使 updater 框架停在错误态并丢弃暂存文件，不进入安装与重启。
+func devNoInstallError(rel *wailsupdater.Release, got []byte) error {
+	file := rel.Artifact.Filename
+	if rel.Verification == nil || !strings.EqualFold(rel.Verification.DigestAlgo, "sha256") {
+		msg := i18n.T("log.updater_dev_verify_missing", "Version", buildinfo.Version, "File", file)
+		slog.Warn(msg)
+		return errors.New(msg)
+	}
+	want := rel.Verification.Digest
+	if !bytes.Equal(got, want) {
+		msg := i18n.T("log.updater_dev_verify_mismatch",
+			"Version", buildinfo.Version, "File", file,
+			"Expected", hex.EncodeToString(want), "Actual", hex.EncodeToString(got))
+		slog.Warn(msg)
+		return errors.New(msg)
+	}
+	msg := i18n.T("log.updater_dev_verified",
+		"Version", buildinfo.Version, "File", file, "Size", rel.Artifact.Size)
+	slog.Info(msg)
+	return errors.New(msg)
 }
 
 // buildURL 将模板中的占位符替换为实际值。

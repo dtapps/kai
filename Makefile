@@ -32,6 +32,8 @@ NPM_REGISTRY ?= https://registry.npmjs.org
 # 开发服务器端口
 PORT ?= 9247
 
+# Build the source
+REPO_SOURCE ?=
 # GitHub API Token
 GITHUB_TOKEN ?=
 # CNB API Token
@@ -56,7 +58,7 @@ help: ## 显示帮助信息
 
 # ==================== 开发工具 ====================
 
-.PHONY: install sqlc i18n i18n-go i18n-frontend swift-build code-generate dev
+.PHONY: install sqlc i18n i18n-go i18n-frontend swift-build code-generate dev run
 
 install: ## 安装前端依赖
 	pnpm --dir $(FRONTEND_DIR) install
@@ -91,7 +93,13 @@ code-generate: sqlc i18n swift-build ##  代码生成 sqlc i18n swift
 dev: ## 运行 Wails 开发模式
 	wails3-wake-cli govar set '$(WAKE_VERSION_FILE)' '$(WAKE_VERSION_SYMBOL)=0.0.0'
 	wails3-wake-cli set build.ldflags="['$(WAILS3_LDFLAGS)']" --check
+	wails3-wake-cli govar set 'internal/buildinfo/buildinfo.go' $(BUILDINFO_GOVARS)
 	$(WAKE_ENV) wails3 dev -port $(PORT)
+
+run: ## 正式构建并运行（注入 ldflags，版本保持 0.0.0）
+	wails3-wake-cli govar set '$(WAKE_VERSION_FILE)' '$(WAKE_VERSION_SYMBOL)=0.0.0'
+	wails3-wake-cli set build.ldflags="['$(WAILS3_LDFLAGS)']" --check
+	$(WAKE_ENV) wails3 run
 
 # ==================== 构建打包 ====================
 
@@ -154,6 +162,7 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 # REPO_SOURCE 由流水线传入（github / cnb），是升级源的唯一依据；为空时按 GitHub 源处理。
 BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
 WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) -X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) -X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE) -X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) -X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID) -X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)
+BUILDINFO_GOVARS = $(subst -X $(BUILDINFO_PKG).,,$(WAILS3_LDFLAGS))
 
 GORELEASER_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=

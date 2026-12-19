@@ -560,9 +560,19 @@ func main() {
 				}
 			}()
 		})
-		// 诊断：更新窗口发来 ready 握手时打一条日志，便于确认窗口事件通道是否正常。
+		// 更新窗口发来 ready 握手（页面加载完成）：打一条诊断日志，并在 macOS 把窗口顶到前台。
+		// updater 内置窗口由框架以 makeKeyAndOrderFront: 显示，不激活 app；Kai 默认 Accessory，
+		// 从托盘点「检查更新」或定时检查开窗时不是 active app，窗口会压在前台应用后面。
+		// 补一次 Focus()：内含 activateIgnoringOtherApps:，与 showAndFocus 呼出主窗口同一机制。
+		// 托盘点击与定时检查走同一条开窗路径，在此统一处理；Windows 无此排序规则，保持原行为。
 		app.Event.On(updater.EventWindowReady, func(e *application.CustomEvent) {
 			slog.Debug(i18n.T("log.updater_window_ready"))
+			if runtime.GOOS != "darwin" {
+				return
+			}
+			if w := findUpdaterWindow(app); w != nil {
+				w.Focus()
+			}
 		})
 	}
 
@@ -619,6 +629,20 @@ func updaterCheckInterval(hours int) time.Duration {
 		return 0
 	}
 	return time.Duration(hours) * time.Hour
+}
+
+// findUpdaterWindow 返回 updater 框架创建的内置升级窗口，未开窗时返回 nil。
+// Wails 不暴露该窗口句柄，窗口名也由框架自动生成（window-N），
+// 只能排除应用自有的三个命名窗口后取剩下的那个。
+func findUpdaterWindow(app *application.App) application.Window {
+	for _, w := range app.Window.GetAll() {
+		switch w.Name() {
+		case model.WindowSettings, model.WindowTranslate, model.WindowScreenshot:
+		default:
+			return w
+		}
+	}
+	return nil
 }
 
 // 包级窗口/tray 引用，便于语言变更时重建菜单

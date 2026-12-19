@@ -5,6 +5,7 @@
 .vscode
 .trae
 .screenshots
+.mimosa
 .DS_Store
 *.log
 

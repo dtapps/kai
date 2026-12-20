@@ -13,6 +13,11 @@ const (
 	// 与前端 frontend/src/utils/events.ts 的 EventWindowClosing 对齐，是单一真相源。
 	EventWindowClosing = "kai:window:closing"
 
+	// EventSettingsTab 通知设置窗口切换到指定 tab，payload: tab id 字符串（"general" | "engines" | ...）。
+	// 托盘「检查更新」等入口用它把设置界面导到「通用」tab（检查更新按钮所在处）。
+	// 与前端 frontend/src/utils/events.ts 的 EventSettingsTab 对齐，是单一真相源。
+	EventSettingsTab = "kai:settings:tab"
+
 	// EventLocaleChanged 界面语言变更后广播，payload: LocaleChangedPayload
 	EventLocaleChanged = "kai:locale:changed"
 

@@ -6,6 +6,8 @@
   import { rootStyle } from '../stores/theme';
   import { rootStyleToStyle } from '../utils/style';
   import { track } from '../utils/analytics';
+  import { onEvent } from '../runtime';
+  import { EventSettingsTab } from '../utils/events';
   import { Lang, type LangCode } from '../constants/lang';
   import GeneralTab from './settings/GeneralTab.svelte';
   import EnginesTab from './settings/EnginesTab.svelte';
@@ -61,7 +63,22 @@
   onMount(() => {
     curLang = get(userLang);
     track('settings_opened', { tab });
-    return userLang.subscribe((l) => (curLang = l));
+    const offUserLang = userLang.subscribe((l) => (curLang = l));
+    // 后端（如托盘「检查更新」）请求切到指定 tab：核对 id 合法后切换并持久化。
+    const offTab = onEvent(EventSettingsTab, (id: string) => {
+      if (typeof id !== 'string' || !VALID_TABS.includes(id as Tab)) return;
+      tab = id as Tab;
+      try {
+        localStorage.setItem(TAB_KEY, id);
+      } catch {
+        /* 忽略写入失败 */
+      }
+      track('settings_opened', { tab });
+    });
+    return () => {
+      offUserLang();
+      offTab();
+    };
   });
 </script>
 

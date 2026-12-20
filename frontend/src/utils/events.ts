@@ -11,6 +11,10 @@ export const EventWindowShownNative = 'common:WindowShow';
 // （如翻译窗口清空结果），再执行关闭。payload 可选窗口名。
 export const EventWindowClosing = 'kai:window:closing';
 
+// EventSettingsTab 后端通知设置窗口切换到指定 tab，payload: tab id（'general' | 'engines' | ...）
+// 托盘「检查更新」用它把设置界面导到「通用」tab。
+export const EventSettingsTab = 'kai:settings:tab';
+
 // EventLocaleChanged 界面语言变更后广播，payload: LocaleChangedPayload
 export const EventLocaleChanged = 'kai:locale:changed';
 /** 截图翻译结果投递（后端 区域截图→OCR→翻译 完成后推送）：payload 为 ScreenshotResult */

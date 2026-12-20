@@ -52,6 +52,7 @@ func init() {
 	application.RegisterEvent[kevents.ThemeChangedPayload](kevents.EventThemeChanged)
 	application.RegisterEvent[string](kevents.EventWindowShow)
 	application.RegisterEvent[string](kevents.EventWindowClosing)
+	application.RegisterEvent[string](kevents.EventSettingsTab)
 	application.RegisterEvent[bool](kevents.EventAutoClipboardChanged)
 	application.RegisterEvent[[]string](kevents.EventHotkeysChanged)
 	application.RegisterEvent[string](kevents.EventInputFill)
@@ -739,10 +740,13 @@ func fillMenu(app *application.App, menu *application.Menu, hm *hotkey.Manager, 
 	}
 	// 分隔符隔开
 	menu.AddSeparator()
-	// 检查更新：弹出内置升级窗口（updater_window.html 模板），用户确认后下载安装，就绪重启生效。
-	// 注意：必须异步执行。CheckAndInstall 内含网络检查与数十 MB 下载（数秒到数十秒），
-	// 在托盘点击回调（主线程）里同步调用会冻结 UI，并让更新窗口在加载完成前收不到事件。
+	// 检查更新：先呼出设置界面（三平台统一），再执行检查更新（与设置页按钮同一套 CheckAndInstall 流程）。
+	// 用户既看到设置界面，也会看到更新窗口；CheckAndInstall 含网络检查与数十 MB 下载，
+	// 必须在后台 goroutine 执行，避免阻塞托盘回调（主线程）导致 UI 冻结、更新窗口收不到事件。
 	menu.Add(i18n.T("menu.check_update")).OnClick(func(ctx *application.Context) {
+		service.ShowSettingsWindow(app)
+		// 把设置界面导到「通用」tab（检查更新按钮所在处），避免停留在上次的其它 tab。
+		app.Event.Emit(kevents.EventSettingsTab, "general")
 		if app.Updater.State() == updater.StateUnconfigured {
 			return
 		}

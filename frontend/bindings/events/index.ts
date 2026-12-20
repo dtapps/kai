@@ -44,6 +44,11 @@ export const KaiScreenshotRecapture = "kai:screenshot:recapture";
 export const KaiScreenshotRetranslate = "kai:screenshot:retranslate";
 
 /**
+ * Name of the custom event "kai:settings:tab".
+ */
+export const KaiSettingsTab = "kai:settings:tab";
+
+/**
  * Name of the custom event "kai:theme:changed".
  */
 export const KaiThemeChanged = "kai:theme:changed";

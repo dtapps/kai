@@ -22,6 +22,7 @@ declare module "@wailsio/runtime" {
             "kai:screenshot:ocr": model$0.ScreenshotResult;
             "kai:screenshot:recapture": {};
             "kai:screenshot:retranslate": events$0.ScreenshotRetranslatePayload;
+            "kai:settings:tab": string;
             "kai:theme:changed": events$0.ThemeChangedPayload;
             "kai:translate:result": model$0.TranslateResult;
             "kai:window:closing": string;

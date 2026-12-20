@@ -16,7 +16,6 @@ require (
 	github.com/google/go-github/v93 v93.0.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
-	github.com/openai/openai-go/v3 v3.111.0
 	github.com/openai/openai-go/v4 v4.14.0
 	github.com/posthog/posthog-go/v2 v2.23.1
 	github.com/spf13/viper v1.21.0
@@ -35,9 +34,6 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.48.2 // indirect
-	github.com/aws/aws-sdk-go-v2/config v1.33.23 // indirect
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.5 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/basgys/goxml2json v1.1.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect

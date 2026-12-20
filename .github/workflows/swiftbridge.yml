@@ -82,7 +82,7 @@ jobs:
 
       - name: 解析版本号
         id: resolve
-        uses: dtapps/release-version-action@v1.2.2
+        uses: dtapps/release-version-action@v1.2.4
         with:
           mode: parse-prefix
           # parse-prefix 要「名称-版本」形式：把填进来的 1.2.3 / nightly 统一拼上 swiftbridge- 前缀

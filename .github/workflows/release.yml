@@ -86,7 +86,7 @@ jobs:
 
       - name: 解析版本号
         id: resolve
-        uses: dtapps/release-version-action@v1.2.2
+        uses: dtapps/release-version-action@v1.2.4
         with:
           mode: parse
           version: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
@@ -96,7 +96,7 @@ jobs:
 
       - name: 校验版本号与 tag
         id: validate
-        uses: dtapps/release-version-action@v1.2.2
+        uses: dtapps/release-version-action@v1.2.4
         with:
           mode: validate
           version: ${{ steps.resolve.outputs.tag }}
@@ -671,7 +671,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.2.2
+        uses: dtapps/release-changelog-action@v1.2.5
         with:
           mode: release
           version: ${{ needs.prepare.outputs.tag }}
@@ -724,7 +724,7 @@ jobs:
         id: changelog
         # 渠道判断：nightly 不刷公告列表；插件的 skip_versions 作为兜底再拦一道。
         if: needs.prepare.outputs.channel != 'nightly'
-        uses: dtapps/release-changelog-action@v1.2.2
+        uses: dtapps/release-changelog-action@v1.2.5
         with:
           mode: discussions
           version: ${{ env.VERSION }}
@@ -735,7 +735,7 @@ jobs:
       - name: 发布发版公告
         id: announce
         if: needs.prepare.outputs.channel != 'nightly'
-        uses: dtapps/release-announce-action@v1.2.2
+        uses: dtapps/release-announce-action@v1.3.1
         with:
           mode: discussions
           token: ${{ env.ANNOUNCEMENT_TOKEN }}

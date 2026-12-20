@@ -8,6 +8,7 @@ require (
 	cnb.cool/cnb/sdk/go-cnb v1.29.15
 	github.com/aiwaki/makc v0.4.0
 	github.com/anthropics/anthropic-sdk-go v1.84.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1

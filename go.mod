@@ -17,6 +17,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/openai/openai-go/v3 v3.111.0
+	github.com/openai/openai-go/v4 v4.14.0
 	github.com/posthog/posthog-go/v2 v2.23.1
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261216

@@ -186,6 +186,8 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 		}
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_github_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
+	slog.Info(i18n.T("log.updater_release_list",
+		"Count", len(list), "Current", req.CurrentVersion, "Items", githubReleaseSummary(list)))
 	includePrerelease := m.preReleaseEnabled()
 	var candidates []*githubsdk.RepositoryRelease
 	for _, r := range list {
@@ -201,6 +203,8 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 		}
 		candidates = append(candidates, r)
 	}
+	slog.Info(i18n.T("log.updater_release_filtered",
+		"Count", len(candidates), "Current", req.CurrentVersion, "Items", githubReleaseSummary(candidates)))
 	// 按 semver 从高到低校验分支归属，命中第一个属于 main 的版本即停止，
 	// 避免对每个候选都发起 compare 请求（同一提交结果在 cache 内复用）。
 	slices.SortStableFunc(candidates, func(a, b *githubsdk.RepositoryRelease) int {
@@ -219,8 +223,10 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 		}
 	}
 	if rel == nil {
+		slog.Info(i18n.T("log.updater_release_none"))
 		return nil, nil
 	}
+	slog.Info(i18n.T("log.updater_release_picked", "Tag", rel.GetTagName()))
 	out, err := m.buildRelease(ctx, req, rel.GetTagName(), rel.GetName(), rel.GetBody(), rel.GetHTMLURL(), rel.GetDraft(), githubPublishedAt(rel), githubAssets(rel.Assets), nil)
 	if err != nil || out == nil {
 		return out, err
@@ -249,9 +255,14 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 		}
 		return nil, fmt.Errorf("%s", i18n.T("log.updater_cnb_api_error", "Status", resp.StatusCode, "Body", err.Error()))
 	}
+	slog.Info(i18n.T("log.updater_release_list",
+		"Count", len(list), "Current", req.CurrentVersion, "Items", cnbReleaseSummary(list)))
 	// 预发布开关打开时 rc/beta/nightly 等 semver 预发布也参与候选。
 	candidates := cnbReleaseCandidates(list, req.CurrentVersion, m.preReleaseEnabled())
+	slog.Info(i18n.T("log.updater_release_filtered",
+		"Count", len(candidates), "Current", req.CurrentVersion, "Items", cnbReleaseSummary(candidates)))
 	if len(candidates) == 0 {
+		slog.Info(i18n.T("log.updater_release_none"))
 		return nil, nil
 	}
 	// 按 semver 从高到低校验分支归属（tag_commitish 始终是 SHA，需经 compare 接口判断）。
@@ -268,8 +279,10 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 		}
 	}
 	if picked == nil {
+		slog.Info(i18n.T("log.updater_release_none"))
 		return nil, nil
 	}
+	slog.Info(i18n.T("log.updater_release_picked", "Tag", picked.TagName))
 	// 列表不含 assets/hash，按 tag 拉详情。
 	rel, detailResp, err := client.Releases.GetReleaseByTag(ctx, cnbRepoSlug, picked.TagName)
 	if err != nil {
@@ -289,6 +302,7 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 	}
 	// 详情版本也必须高于当前版本，不高于当前版本时直接结束，不请求 compare。
 	if !isNewerVersion(rel.TagName, req.CurrentVersion) {
+		slog.Info(i18n.T("log.updater_release_none"))
 		return nil, nil
 	}
 	// 详情兜底：列表阶段已按分支过滤，这里再确认一次，防止列表元数据缺失/不一致。
@@ -297,6 +311,7 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 		return nil, err
 	}
 	if !ok {
+		slog.Info(i18n.T("log.updater_release_none"))
 		return nil, nil
 	}
 	return m.releaseFromCNB(ctx, req, rel, rel.Prerelease)
@@ -370,6 +385,41 @@ func (m *mirrorProvider) releaseFromCNB(ctx context.Context, req wailsupdater.Ch
 	out.Version = strings.TrimPrefix(rel.TagName, "v")
 	out.Channel = releaseChannel(prerelease)
 	return out, nil
+}
+
+// githubReleaseSummary 拼出版本列表日志用的摘要，格式：
+// tag(draft=...,pre=...,commitish=...)，空列表返回 "-"。
+func githubReleaseSummary(list []*githubsdk.RepositoryRelease) string {
+	if len(list) == 0 {
+		return "-"
+	}
+	items := make([]string, 0, len(list))
+	for _, r := range list {
+		if r == nil {
+			items = append(items, "<nil>")
+			continue
+		}
+		items = append(items, fmt.Sprintf("%s(draft=%t,pre=%t,commitish=%s)",
+			r.GetTagName(), r.GetDraft(), r.GetPrerelease(), r.GetTargetCommitish()))
+	}
+	return strings.Join(items, ", ")
+}
+
+// cnbReleaseSummary 拼出 CNB 版本列表日志用的摘要，格式同 githubReleaseSummary。
+func cnbReleaseSummary(list []*cnbapi.Release) string {
+	if len(list) == 0 {
+		return "-"
+	}
+	items := make([]string, 0, len(list))
+	for _, r := range list {
+		if r == nil {
+			items = append(items, "<nil>")
+			continue
+		}
+		items = append(items, fmt.Sprintf("%s(draft=%t,pre=%t,commitish=%s)",
+			r.TagName, r.Draft, r.Prerelease, r.TagCommitish))
+	}
+	return strings.Join(items, ", ")
 }
 
 // isNewerVersion 判断候选 tag 是否为合法 semver 且版本高于 currentVersion。

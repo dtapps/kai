@@ -311,6 +311,14 @@
         fi
 
 main:
+  # 定时任务：每天 0 点（CNB 定时任务时区为 Asia/Shanghai）跑夜间构建。
+  # 不传 version：版本门禁 default_nightly: true，空版本等价于 nightly，
+  # 自动推导成 <最近正式版 + 1 个补丁>-nightly.<UTC 构建日期>，走预发布渠道。
+  # 定时任务负责人是最后修改并推送本配置的用户，该用户被移出仓库后任务会失败。
+  "crontab: 0 0 * * *":
+    - *version_gate
+    - *trigger_release
+
   # 手动触发：通过页面自定义按钮执行（按钮定义见 .cnb/web_trigger.yml）
   # 只需填版本号；是否预发布由版本号后缀决定（v1.2.3-rc.1 / v1.2.3-nightly.20260101 → 预发布），没有开关
   web_trigger_release:

@@ -1,3 +1,5 @@
+# GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+#
 # 推送工作流
 #
 # https://github.com/actions/runner-images
@@ -15,14 +17,18 @@ on:
 permissions:
   contents: read
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # ci-dedup-action 要查询历史 run / job
 
-# 并发策略：同一分支的多次触发串行排队，绝不取消「正在运行」的旧运行。
+# 并发策略：同一提交的多次触发（push 与 pull_request）串行排队，绝不取消「正在运行」的旧运行。
+# group 用 PR 头提交做 key：push 事件的 github.sha 是临时合并提交，与 pull_request 事件取值不同；
+# github.event.pull_request.head.sha || github.sha 才是两种事件共享的值，与 ci-dedup-action 的去重键一致。
+# 保留原有 push-check- 前缀，仅把 github.ref 换成跨事件一致的提交 SHA。
 # cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
 # queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
 # 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
 # 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
 concurrency:
-  group: push-check-${{ github.ref }}
+  group: push-check-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
   queue: max
 
@@ -30,6 +36,8 @@ jobs:
   # macOS / Windows：与 release.yml 保持一致，用各自原生 runner（容器对这两个平台不适用），
   # 每个目标只检查自己的平台（arm64 / amd64）。Linux 目标放在 check-linux。
   check:
+    # 显式固定 Job 名，保证 Actions API 返回的展开名与 ci-dedup-action 的 job_name 完全一致。
+    name: check (${{ matrix.os }}, ${{ matrix.goos }}, ${{ matrix.goarch }})
     strategy:
       fail-fast: false
       matrix:
@@ -50,22 +58,37 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
+      # 矩阵 Job 无法在 Job 级按矩阵项跳过（Job 级 if 不含 matrix 上下文），
+      # 因此用步骤级 if：命中历史成功记录时，下面所有步骤整体跳过。
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.2
+        with:
+          workflow_file: push.yml
+          job_name: check (${{ matrix.os }}, ${{ matrix.goos }}, ${{ matrix.goarch }})
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.goarch }}
+
       - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v7
 
       # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
       # 避免旧缓存把已跟踪脚本（如 resolve-prerelease.sh）恢复成旧版本。
       - name: 缓存脚本
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: scripts/ci
           key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
 
       - name: 同步脚本
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make fetch-scripts
 
       - name: 安装 Go
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
@@ -76,6 +99,7 @@ jobs:
           # cache: true
 
       - name: 安装 pnpm
+        if: steps.dedup.outputs.skip != 'true'
         uses: pnpm/action-setup@v6
         with:
           version: latest
@@ -84,6 +108,7 @@ jobs:
           # cache_dependency_path: frontend/pnpm-lock.yaml
 
       - name: 安装 Node.js
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 'lts/*' # 最新 LTS 版本
@@ -94,6 +119,7 @@ jobs:
 
       # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
       - name: 安装 Wails3
+        if: steps.dedup.outputs.skip != 'true'
         uses: dtapps/golang@main
         with:
           framework: wails3
@@ -102,6 +128,7 @@ jobs:
           cache: true
 
       - name: 安装 golangci-lint
+        if: steps.dedup.outputs.skip != 'true'
         uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: latest
@@ -110,6 +137,7 @@ jobs:
           skip-save-cache: false
 
       - name: 安装 sqlc
+        if: steps.dedup.outputs.skip != 'true'
         uses: sqlc-dev/setup-sqlc@v5
         with:
           sqlc-version: '1.31.1'
@@ -118,6 +146,7 @@ jobs:
       # 故 path 必须用确定表达式（HOME + 默认 GOPATH/pkg/mod），不能写 ${{ env.GOMODCACHE }}。
       # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
       - name: 缓存 Go module
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/go/pkg/mod', env.HOME) }}
@@ -127,7 +156,7 @@ jobs:
 
       # Windows GOCACHE 路径：%LocalAppData%\go-build
       - name: 缓存 Go build 缓存（Windows）
-        if: runner.os == 'Windows'
+        if: steps.dedup.outputs.skip != 'true' && runner.os == 'Windows'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}\\AppData\\Local\\go-build', env.HOME) }}
@@ -137,7 +166,7 @@ jobs:
 
       # macOS GOCACHE 路径：~/Library/Caches/go-build
       - name: 缓存 Go build 缓存（macOS）
-        if: runner.os == 'macOS'
+        if: steps.dedup.outputs.skip != 'true' && runner.os == 'macOS'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/Library/Caches/go-build', env.HOME) }}
@@ -148,6 +177,7 @@ jobs:
       # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
       # 写入 $GITHUB_ENV 供下方缓存步骤引用。
       - name: 获取 pnpm store 目录
+        if: steps.dedup.outputs.skip != 'true'
         id: pnpm-store
         shell: bash
         run: |
@@ -155,6 +185,7 @@ jobs:
           echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
 
       - name: 缓存 pnpm store
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_DIR }}
@@ -166,29 +197,34 @@ jobs:
       # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
       # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里（依赖 node），GitHub 与 CNB 共用同一份。
       - name: 下载 Swift 桥接库
-        if: runner.os == 'macOS'
+        if: steps.dedup.outputs.skip != 'true' && runner.os == 'macOS'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/fetch-swiftbridge.sh
 
       - name: 下载 Go 依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make deps-go
 
       - name: 安装前端依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make deps-node
 
       - name: 生成 sqlc 代码
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make sqlc
 
       - name: 合并所有 i18n 拆分文件到主文件
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make i18n
 
       - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: mkdir -p frontend/dist && touch frontend/dist/index.html
 
@@ -197,48 +233,60 @@ jobs:
       #   run: make format
 
       - name: 运行 Go 静态检查
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vet
 
       - name: 运行 Go lint 扫描
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-lint
 
       - name: 运行 Go fix 问题
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-fix
 
       - name: 运行 Go 单元测试
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-test
 
       - name: 运行 Go 依赖漏洞检查
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vuln
 
       - name: 同步前端依赖 (确保环境一致)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-install
 
       - name: 检查前端安全漏洞 (仅高危阻断)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-audit
 
       - name: 检查前端过时依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-outdated
 
       - name: 检测前端未使用的依赖 (knip)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-knip
 
       - name: 运行前端单元测试
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-vitest
 
   # Linux：与 release.yml 的 build-linux 一致，使用统一 CI 镜像（含 Go/Node/pnpm +
   # GTK/WebKit + 全部 Go 工具链），按 amd64 / arm64 两个目标并行检查。
   check-linux:
+    # 显式固定 Job 名，保证 Actions API 返回的展开名与 ci-dedup-action 的 job_name 完全一致。
+    name: check-linux (${{ matrix.os }}, ${{ matrix.goos }}, ${{ matrix.goarch }})
     strategy:
       fail-fast: false
       matrix:
@@ -256,24 +304,39 @@ jobs:
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
     steps:
+      # 矩阵 Job 无法在 Job 级按矩阵项跳过（Job 级 if 不含 matrix 上下文），
+      # 因此用步骤级 if：命中历史成功记录时，下面所有步骤整体跳过。
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.2
+        with:
+          workflow_file: push.yml
+          job_name: check-linux (${{ matrix.os }}, ${{ matrix.goos }}, ${{ matrix.goarch }})
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.goarch }}
+
       - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v7
 
       # 缓存同步下来的模板脚本；key 绑定仓库内脚本内容，脚本一改就换新缓存，
       # 避免旧缓存把已跟踪脚本（如 resolve-prerelease.sh）恢复成旧版本。
       - name: 缓存脚本
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: scripts/ci
           key: ci-scripts-${{ hashFiles('scripts/ci/**') }}
 
       - name: 同步脚本
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make fetch-scripts
 
       # 镜像内 GOPATH=/go、工具在 /go/bin 且已在 PATH，缓存路径按容器内实际目录写。
       # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
       - name: 缓存 Go module
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: /go/pkg/mod
@@ -282,6 +345,7 @@ jobs:
             ${{ runner.os }}-${{ matrix.goarch }}-go-mod-
 
       - name: 缓存 Go build 缓存
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/.cache/go-build', env.HOME) }}
@@ -292,6 +356,7 @@ jobs:
       # 动态取 pnpm 实际 store 目录（容器内 HOME 为 /github/home，写死 /root 会 Miss），
       # 写入 $GITHUB_ENV 供下方缓存步骤引用。
       - name: 获取 pnpm store 目录
+        if: steps.dedup.outputs.skip != 'true'
         id: pnpm-store
         shell: bash
         run: |
@@ -299,6 +364,7 @@ jobs:
           echo "PNPM_STORE_DIR=$STORE_DIR" >> "$GITHUB_ENV"
 
       - name: 缓存 pnpm store
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_DIR }}
@@ -307,22 +373,27 @@ jobs:
             pnpm-${{ runner.os }}-${{ matrix.goarch }}-
 
       - name: 下载 Go 依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make deps-go
 
       - name: 安装前端依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make deps-node
 
       - name: 生成 sqlc 代码
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make sqlc
 
       - name: 合并所有 i18n 拆分文件到主文件
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make i18n
 
       - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: mkdir -p frontend/dist && touch frontend/dist/index.html
 
@@ -331,41 +402,51 @@ jobs:
       #   run: make format
 
       - name: 运行 Go 静态检查
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vet
 
       - name: 运行 Go lint 扫描
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-lint
 
       - name: 运行 Go fix 问题
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-fix
 
       - name: 运行 Go 单元测试
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-test
 
       - name: 运行 Go 依赖漏洞检查
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vuln
 
       - name: 同步前端依赖 (确保环境一致)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-install
 
       - name: 检查前端安全漏洞 (仅高危阻断)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-audit
 
       - name: 检查前端过时依赖
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-outdated
 
       - name: 检测前端未使用的依赖 (knip)
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-knip
 
       - name: 运行前端单元测试
+        if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-node-vitest

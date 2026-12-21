@@ -1,3 +1,5 @@
+# GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+#
 # 覆盖率上报到 Coveralls（独立工作流）
 #
 # 为什么独立：
@@ -24,19 +26,42 @@ on:
 permissions:
   contents: read
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # ci-dedup-action 要查询历史 run / job
 
-# 并发策略：同一分支的多次触发串行排队，绝不取消「正在运行」的旧运行。
+# 并发策略：同一提交的多次触发（push 与 pull_request）串行排队，绝不取消「正在运行」的旧运行。
+# group 用 PR 头提交做 key：push 事件的 github.sha 是临时合并提交，与 pull_request 事件取值不同；
+# github.event.pull_request.head.sha || github.sha 才是两种事件共享的值，与 ci-dedup-action 的去重键一致。
+# 保留原有 coveralls- 前缀，仅把 github.ref 换成跨事件一致的提交 SHA。
 # cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
 # queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
 # 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
 # 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
 concurrency:
-  group: coveralls-${{ github.ref }}
+  group: coveralls-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
   queue: max
 
 jobs:
+  # 轻量检查 Job：只调用 ci-dedup-action，不做 checkout、不编译。命中历史成功记录时
+  # 让 coverage Job 整体跳过，避免同一提交上 push / pull_request 重复跑测试与上传覆盖率。
+  ci_dedup_check:
+    name: 检查去重
+    runs-on: ubuntu-26.04
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.2
+        with:
+          workflow_file: coveralls.yml
+          job_name: coverage
+
   coverage:
+    name: coverage
+    needs: ci_dedup_check
+    if: needs.ci_dedup_check.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     # 统一使用预构建的 CI 基础镜像（含 Go/Node/pnpm + 全部 Go 工具链）
     container:

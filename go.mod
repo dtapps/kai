@@ -20,6 +20,7 @@ require (
 	github.com/posthog/posthog-go/v2 v2.23.1
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261216
+	gitlab.com/gitlab-org/api/client-go/v3 v3.70.0
 	go.dtapp.net/library/contrib/http_log v1.0.13
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
@@ -55,6 +56,8 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
+	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
+	github.com/hashicorp/go-retryablehttp v0.7.8 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/jezek/xgb v1.3.1 // indirect
@@ -101,8 +104,10 @@ require (
 	golang.org/x/exp v0.0.0-20261214193729-c46b427933ef // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/api v0.319.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
 	google.golang.org/grpc v1.86.0 // indirect

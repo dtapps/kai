@@ -23,6 +23,8 @@ const (
 	githubReleasePage = "https://github.com/dtapps/kai/releases"
 	// cnbReleasePage CNB 构建对应的发布页。
 	cnbReleasePage = "https://cnb.cool/dtapp/kai/-/releases"
+	// gitlabReleasePage GitLab 构建对应的发布页。
+	gitlabReleasePage = "https://gitlab.com/dtapps/kai/-/releases"
 )
 
 // ConfigWrapper 负责 UI 配置（语言/主题/默认引擎/热键/TTS/执行键）的持久化与读取，
@@ -259,7 +261,9 @@ func (w *ConfigWrapper) OpenReleasePage() error {
 		return errors.New("app not ready")
 	}
 	page := githubReleasePage
-	if buildinfo.IsCNB() {
+	if buildinfo.IsGitLab() {
+		page = gitlabReleasePage
+	} else if buildinfo.IsCNB() {
 		page = cnbReleasePage
 	}
 	return w.app.Browser.OpenURL(page)

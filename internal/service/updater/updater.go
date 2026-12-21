@@ -25,6 +25,7 @@ import (
 	githubsdk "github.com/google/go-github/v93/github"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
+	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 	"golang.org/x/mod/semver"
 )
 
@@ -43,19 +44,23 @@ const (
 	// cnbRepoSlug：CNB 仓库路径（CNB 组织名为 dtapp，与 GitHub 的 dtapps 不同）。
 	cnbRepoSlug = "dtapp/kai"
 
-	// dlStatsGitHubProxy：英文（GitHub）下载中转前缀（自建 dl-stats 服务）。
+	// dlStatsProxy：下载中转前缀（自建 dl-stats 服务），GitHub / CNB / GitLab 共用。
 	// 规则：原始下载链接原样拼接其后（中间一个斜杠），GET 会被计数并跳转源站；
-	// HEAD 与直接访问源站不计数。中转失败即回退到未拼接前缀的原始源站地址。
-	dlStatsGitHubProxy = "https://dl-stats.dtapp.top/"
+	// HEAD 与直接访问源站不计数。
+	dlStatsProxy = "https://dl-stats.dtapp.net/"
 
-	// dlStatsCNBProxy：中文（CNB）下载中转前缀，规则同 dlStatsGitHubProxy。
-	dlStatsCNBProxy = "https://dl-stats.dtapp.net/"
+	// gitlabAPIBase：GitLab SDK 服务根地址（SDK 自动追加 api/v4/）。
+	gitlabAPIBase = "https://gitlab.com/"
+
+	// gitlabRepoSlug：GitLab 仓库路径。
+	gitlabRepoSlug = "dtapps/kai"
 )
 
 // 更新源标识。
 const (
 	sourceGitHub = "github"
 	sourceCNB    = "cnb"
+	sourceGitLab = "gitlab"
 
 	// updaterBranch 只接受以 main 分支为发布目标的 Release。
 	// GitHub target_commitish 可能是分支名也可能是提交 SHA，CNB tag_commitish 始终是 SHA，
@@ -79,6 +84,9 @@ type mirrorProvider struct {
 	// cnbToken 为 CNB 只读 Token（构建期 ldflags 注入，与 githubToken 同源）。
 	// CNB 匿名 API 返回 401，需带 Token 才能拉取 Release 元数据。
 	cnbToken string
+	// gitlabToken / gitlabBaseURL 用于 GitLab SDK 检测（公开仓库可不带 Token）。
+	gitlabToken   string
+	gitlabBaseURL string
 	// assetMatcher 复用 github provider 的平台匹配逻辑。
 	assetMatcher github.AssetMatcher
 	// devNoInstall 为 true 时 Download 照常下载并校验一致性，但以错误结束、不进入安装。
@@ -94,7 +102,7 @@ type mirrorProvider struct {
 // 两者都来自 network 包，复用全局 transport（UA 注入、代理、自定义 DNS）。
 // prerelease 为预发布通道开关的实时读取函数（读 settings.json 的 updater.prerelease），
 // 每次检测时求值，使设置切换无需重启应用。
-func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Client, cnbToken string, prerelease func() bool) (*mirrorProvider, error) {
+func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Client, cnbToken, gitlabToken string, prerelease func() bool) (*mirrorProvider, error) {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	if base == "" {
 		base = "https://api.github.com"
@@ -104,15 +112,17 @@ func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Clie
 		matcher = github.DefaultAssetMatcher
 	}
 	return &mirrorProvider{
-		checkClient:  checkClient,
-		client:       downloadClient,
-		prerelease:   prerelease,
-		repo:         cfg.Repository,
-		baseURL:      base,
-		githubToken:  cfg.Token,
-		cnbToken:     strings.TrimSpace(cnbToken),
-		assetMatcher: matcher,
-		devNoInstall: buildinfo.IsDev(),
+		checkClient:   checkClient,
+		client:        downloadClient,
+		prerelease:    prerelease,
+		repo:          cfg.Repository,
+		baseURL:       base,
+		githubToken:   cfg.Token,
+		cnbToken:      strings.TrimSpace(cnbToken),
+		gitlabToken:   strings.TrimSpace(gitlabToken),
+		gitlabBaseURL: gitlabAPIBase,
+		assetMatcher:  matcher,
+		devNoInstall:  buildinfo.IsDev(),
 	}, nil
 }
 
@@ -124,6 +134,9 @@ func (m *mirrorProvider) Name() string { return "github-cnb-mirror" }
 // 渠道完全由构建期注入的 RepoSource 决定：CNB 产物只走 CNB 源，
 // 其余（GitHub 产物 / 本地 dev 未注入）走 GitHub 源，不做跨源回退，用户不可切换。
 func (m *mirrorProvider) selectedSource() string {
+	if buildinfo.IsGitLab() {
+		return sourceGitLab
+	}
 	if buildinfo.IsCNB() {
 		return sourceCNB
 	}
@@ -153,6 +166,9 @@ func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckReques
 
 	if source == sourceCNB {
 		return m.checkStableCNB(ctx, req)
+	}
+	if source == sourceGitLab {
+		return m.checkStableGitLab(ctx, req)
 	}
 	return m.checkStableGitHub(ctx, req)
 }
@@ -227,7 +243,7 @@ func (m *mirrorProvider) checkStableGitHub(ctx context.Context, req wailsupdater
 		return nil, nil
 	}
 	slog.Info(i18n.T("log.updater_release_picked", "Tag", rel.GetTagName()))
-	out, err := m.buildRelease(ctx, req, rel.GetTagName(), rel.GetName(), rel.GetBody(), rel.GetHTMLURL(), rel.GetDraft(), githubPublishedAt(rel), githubAssets(rel.Assets), nil)
+	out, err := m.buildRelease(ctx, req, rel.GetTagName(), rel.GetName(), rel.GetBody(), rel.GetHTMLURL(), rel.GetDraft(), githubPublishedAt(rel), githubAssets(rel.Assets), nil, nil)
 	if err != nil || out == nil {
 		return out, err
 	}
@@ -317,6 +333,200 @@ func (m *mirrorProvider) checkStableCNB(ctx context.Context, req wailsupdater.Ch
 	return m.releaseFromCNB(ctx, req, rel, rel.Prerelease)
 }
 
+func (m *mirrorProvider) checkStableGitLab(ctx context.Context, req wailsupdater.CheckRequest) (*wailsupdater.Release, error) {
+	client, err := m.newGitLabClient()
+	if err != nil {
+		return nil, err
+	}
+	list, resp, err := client.Releases.ListReleases(gitlabRepoSlug, &gitlab.ListReleasesOptions{
+		ListOptions: gitlab.ListOptions{Page: 1, PerPage: 20},
+	})
+	if err != nil {
+		if resp == nil {
+			return nil, err
+		}
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return nil, nil
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_gitlab_unauthorized"))
+		}
+		return nil, fmt.Errorf("%s", i18n.T("log.updater_gitlab_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	}
+	slog.Info(i18n.T("log.updater_release_list",
+		"Count", len(list), "Current", req.CurrentVersion, "Items", gitlabReleaseSummary(list)))
+	candidates := gitlabReleaseCandidates(list, req.CurrentVersion, m.preReleaseEnabled())
+	slog.Info(i18n.T("log.updater_release_filtered",
+		"Count", len(candidates), "Current", req.CurrentVersion, "Items", gitlabReleaseSummary(candidates)))
+	if len(candidates) == 0 {
+		slog.Info(i18n.T("log.updater_release_none"))
+		return nil, nil
+	}
+	cache := make(map[string]bool)
+	var picked *gitlab.Release
+	for _, c := range candidates {
+		ok, err := m.commitOnUpdaterBranch(ctx, sourceGitLab, c.TagName, cache)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			picked = c
+			break
+		}
+	}
+	if picked == nil {
+		slog.Info(i18n.T("log.updater_release_none"))
+		return nil, nil
+	}
+	slog.Info(i18n.T("log.updater_release_picked", "Tag", picked.TagName))
+	assets, checksumURL := gitlabReleaseAssets(picked)
+	extraMeta := map[string]any{}
+	if checksumURL != "" {
+		extraMeta["gitlab.checksum.url"] = checksumURL
+	}
+	out, err := m.buildRelease(ctx, req, picked.TagName, picked.Name, picked.Description,
+		m.gitlabReleaseURL(picked), picked.UpcomingRelease, gitlabReleasedAt(picked), assets, nil, extraMeta)
+	if err != nil || out == nil {
+		return out, err
+	}
+	out.Channel = releaseChannel(isPrereleaseTag(picked.TagName))
+	return out, nil
+}
+
+func (m *mirrorProvider) gitlabBase() string {
+	base := strings.TrimSpace(m.gitlabBaseURL)
+	if base == "" {
+		base = gitlabAPIBase
+	}
+	return strings.TrimRight(base, "/") + "/"
+}
+
+func (m *mirrorProvider) newGitLabClient() (*gitlab.Client, error) {
+	return gitlab.NewClient(
+		m.gitlabToken,
+		gitlab.WithHTTPClient(m.checkClient),
+		gitlab.WithBaseURL(m.gitlabBase()),
+	)
+}
+
+func gitlabReleaseAssets(rel *gitlab.Release) ([]github.ReleaseAsset, string) {
+	if rel == nil {
+		return nil, ""
+	}
+	links := rel.Assets.Links
+	assets := make([]github.ReleaseAsset, 0, len(links))
+	checksumURL := ""
+	for _, link := range links {
+		if link == nil {
+			continue
+		}
+		name := gitlabLinkName(link)
+		u := link.DirectAssetURL
+		if u == "" {
+			u = link.URL
+		}
+		if name == checksumAsset {
+			checksumURL = u
+		}
+		assets = append(assets, github.ReleaseAsset{
+			Name: name,
+			URL:  u,
+		})
+	}
+	return assets, checksumURL
+}
+
+func gitlabLinkName(link *gitlab.ReleaseLink) string {
+	if link == nil {
+		return ""
+	}
+	if link.Name != "" {
+		return link.Name
+	}
+	u := link.DirectAssetURL
+	if u == "" {
+		u = link.URL
+	}
+	if i := strings.LastIndex(u, "/"); i >= 0 && i+1 < len(u) {
+		return u[i+1:]
+	}
+	return u
+}
+
+func (m *mirrorProvider) gitlabReleaseURL(rel *gitlab.Release) string {
+	if rel == nil {
+		return ""
+	}
+	if rel.Links.Self != "" {
+		return rel.Links.Self
+	}
+	if rel.TagName == "" {
+		return ""
+	}
+	repo := m.repo
+	if repo == "" {
+		repo = gitlabRepoSlug
+	}
+	return fmt.Sprintf("%s%s/-/releases/%s", m.gitlabBase(), repo, rel.TagName)
+}
+
+func gitlabReleasedAt(rel *gitlab.Release) time.Time {
+	if rel == nil {
+		return time.Time{}
+	}
+	if rel.ReleasedAt != nil {
+		return *rel.ReleasedAt
+	}
+	if rel.CreatedAt != nil {
+		return *rel.CreatedAt
+	}
+	return time.Time{}
+}
+
+func isPrereleaseTag(tag string) bool {
+	return semver.Prerelease(canonicalSemver(tag)) != ""
+}
+
+func gitlabReleaseCandidates(rels []*gitlab.Release, currentVersion string, includePrerelease bool) []*gitlab.Release {
+	var out []*gitlab.Release
+	for _, rel := range rels {
+		if rel == nil {
+			continue
+		}
+		tag := canonicalSemver(rel.TagName)
+		if rel.UpcomingRelease || !semver.IsValid(tag) {
+			continue
+		}
+		if !includePrerelease && isPrereleaseTag(rel.TagName) {
+			continue
+		}
+		if !isNewerVersion(rel.TagName, currentVersion) {
+			continue
+		}
+		out = append(out, rel)
+	}
+	slices.SortStableFunc(out, func(a, b *gitlab.Release) int {
+		return semver.Compare(canonicalSemver(b.TagName), canonicalSemver(a.TagName))
+	})
+	return out
+}
+
+func gitlabReleaseSummary(list []*gitlab.Release) string {
+	if len(list) == 0 {
+		return "-"
+	}
+	items := make([]string, 0, len(list))
+	for _, r := range list {
+		if r == nil {
+			items = append(items, "<nil>")
+			continue
+		}
+		items = append(items, fmt.Sprintf("%s(upcoming=%t,pre=%t,commit=%s)",
+			r.TagName, r.UpcomingRelease, isPrereleaseTag(r.TagName), r.Commit.ID))
+	}
+	return strings.Join(items, ", ")
+}
+
 // newCNBClient 基于检测客户端构建 CNB SDK 客户端（复用全局 transport 与鉴权）。
 func (m *mirrorProvider) newCNBClient() (*cnb.Client, error) {
 	client := cnb.NewClient(m.checkClient)
@@ -378,7 +588,7 @@ func (m *mirrorProvider) releaseFromCNB(ctx context.Context, req wailsupdater.Ch
 	}
 	// 版本新旧由 cnbReleaseCandidates 按 semver 判定，这里不再重复比较。
 	assets, hashes := cnbAssets(rel.Assets)
-	out, err := m.buildRelease(ctx, req, rel.TagName, rel.Name, rel.Body, "", rel.Draft, parseCNBTime(rel.PublishedAt), assets, hashes)
+	out, err := m.buildRelease(ctx, req, rel.TagName, rel.Name, rel.Body, "", rel.Draft, parseCNBTime(rel.PublishedAt), assets, hashes, nil)
 	if err != nil || out == nil {
 		return out, err
 	}
@@ -520,7 +730,7 @@ func (m *mirrorProvider) commitOnUpdaterBranch(ctx context.Context, source, comm
 	if isUpdaterBranchName(commitish) {
 		return true, nil
 	}
-	if !isCommitSHA(commitish) {
+	if source != sourceGitLab && !isCommitSHA(commitish) {
 		// 其他分支名（dev / feature/x 等）一律不参与候选。
 		return false, nil
 	}
@@ -533,6 +743,8 @@ func (m *mirrorProvider) commitOnUpdaterBranch(ctx context.Context, source, comm
 	)
 	if source == sourceCNB {
 		ok, err = m.cnbCommitOnUpdaterBranch(ctx, commitish)
+	} else if source == sourceGitLab {
+		ok, err = m.gitlabCommitOnUpdaterBranch(ctx, commitish)
 	} else {
 		ok, err = m.githubCommitOnUpdaterBranch(ctx, commitish)
 	}
@@ -600,6 +812,36 @@ func (m *mirrorProvider) cnbCommitOnUpdaterBranch(ctx context.Context, commitish
 	return sameCommit(commitish, comp.MergeBaseCommit.Sha), nil
 }
 
+// gitlabCommitOnUpdaterBranch 通过 GitLab compare 接口校验 tag 是否属于 main 分支。
+// from=main、to=tag：tag 是 main 的祖先（或同一提交）时，tag 独有的提交列表为空。
+func (m *mirrorProvider) gitlabCommitOnUpdaterBranch(ctx context.Context, ref string) (bool, error) {
+	client, err := m.newGitLabClient()
+	if err != nil {
+		return false, err
+	}
+	from, to := updaterBranch, ref
+	comp, resp, err := client.Repositories.Compare(gitlabRepoSlug, &gitlab.CompareOptions{From: &from, To: &to})
+	if err != nil {
+		if resp == nil {
+			return false, err
+		}
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return false, nil
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return false, fmt.Errorf("%s", i18n.T("log.updater_gitlab_unauthorized"))
+		}
+		return false, fmt.Errorf("%s", i18n.T("log.updater_gitlab_api_error", "Status", resp.StatusCode, "Body", err.Error()))
+	}
+	if comp == nil {
+		return false, nil
+	}
+	if comp.CompareSameRef {
+		return true, nil
+	}
+	return len(comp.Commits) == 0, nil
+}
+
 // githubPublishedAt 返回 GitHub Release 的发布时间，缺失时为零值。
 func githubPublishedAt(r *githubsdk.RepositoryRelease) time.Time {
 	if r == nil || r.PublishedAt == nil {
@@ -628,7 +870,7 @@ func githubAssets(in []*githubsdk.ReleaseAsset) []github.ReleaseAsset {
 // buildRelease 将 Release 元数据组装为 wailsupdater.Release，挑选匹配当前平台的资产。
 // assetHashes 与 assets 平行（按索引对应），为各资产自带的 sha256 摘要
 // （CNB 提供；GitHub 路径传 nil），非空时优先用于校验，避免依赖 SHA256SUMS 侧车文件。
-func (m *mirrorProvider) buildRelease(ctx context.Context, req wailsupdater.CheckRequest, tag, name, body, htmlURL string, draft bool, publishedAt time.Time, assets []github.ReleaseAsset, assetHashes []string) (*wailsupdater.Release, error) {
+func (m *mirrorProvider) buildRelease(ctx context.Context, req wailsupdater.CheckRequest, tag, name, body, htmlURL string, draft bool, publishedAt time.Time, assets []github.ReleaseAsset, assetHashes []string, extraMetadata map[string]any) (*wailsupdater.Release, error) {
 	if draft {
 		return nil, nil
 	}
@@ -657,6 +899,9 @@ func (m *mirrorProvider) buildRelease(ctx context.Context, req wailsupdater.Chec
 			"github.release.htmlURL":   htmlURL,
 			"github.asset.url":         picked.URL,
 		},
+	}
+	for k, v := range extraMetadata {
+		out.Metadata[k] = v
 	}
 	// 校验摘要：优先使用选中资产自带的 sha256 摘要（CNB 提供）；
 	// 否则从 CNB 拉 SHA256SUMS 侧车文件，全失败则降级跳过校验。
@@ -728,13 +973,29 @@ func (m *mirrorProvider) Download(ctx context.Context, rel *wailsupdater.Release
 			return fmt.Errorf("%s", i18n.T("log.updater_release_missing_metadata"))
 		}
 		candidates = append(candidates,
-			candidate{"dl-stats(github)", dlStatsGitHubProxy + ghURL},
+			candidate{"dl-stats(github)", dlStatsProxy + ghURL},
 			candidate{"github", ghURL},
+		)
+	} else if m.selectedSource() == sourceGitLab {
+		glURL, _ := rel.Metadata["github.asset.url"].(string)
+		if glURL == "" && tag != "" && file != "" {
+			repo := m.repo
+			if repo == "" {
+				repo = gitlabRepoSlug
+			}
+			glURL = fmt.Sprintf("%s%s/-/releases/%s/downloads/%s", m.gitlabBase(), repo, tag, file)
+		}
+		parsed, err := url.Parse(glURL)
+		if glURL == "" || err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+			return fmt.Errorf("%s", i18n.T("log.updater_release_missing_metadata"))
+		}
+		candidates = append(candidates,
+			candidate{"dl-stats(gitlab)", dlStatsProxy + glURL},
 		)
 	} else {
 		if u := m.buildURL(cnbDownloadTpl, tag, file); u != "" {
 			candidates = append(candidates,
-				candidate{"dl-stats(cnb)", dlStatsCNBProxy + u},
+				candidate{"dl-stats(cnb)", dlStatsProxy + u},
 				candidate{"cnb", u},
 			)
 		}
@@ -902,6 +1163,17 @@ func (m *mirrorProvider) fetchChecksumViaMirror(ctx context.Context, rel *wailsu
 		}
 		if tag != "" && m.repo != "" {
 			urls = append(urls, fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", m.repo, tag, sidecar))
+		}
+	} else if m.selectedSource() == sourceGitLab {
+		if u, _ := rel.Metadata["gitlab.checksum.url"].(string); u != "" {
+			urls = append(urls, u)
+		}
+		if tag != "" {
+			repo := m.repo
+			if repo == "" {
+				repo = gitlabRepoSlug
+			}
+			urls = append(urls, fmt.Sprintf("%s%s/-/releases/%s/downloads/%s", m.gitlabBase(), repo, tag, sidecar))
 		}
 	} else {
 		if tag != "" {

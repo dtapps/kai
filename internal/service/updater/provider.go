@@ -28,7 +28,7 @@ func New(checkClient, downloadClient *http.Client, prerelease func() bool) (wail
 		Token:         buildinfo.GithubToken,
 		ChecksumAsset: checksumAsset,
 		AssetMatcher:  matchUpdaterAsset,
-	}, checkClient, downloadClient, buildinfo.CnbToken, prerelease)
+	}, checkClient, downloadClient, buildinfo.CnbToken, buildinfo.GitlabToken, prerelease)
 }
 
 // matchUpdaterAsset 自定义资源匹配：仅匹配升级器载荷（文件名以 updater- 开头）。

@@ -38,6 +38,8 @@ REPO_SOURCE ?=
 GITHUB_TOKEN ?=
 # CNB API Token
 CNB_TOKEN   ?=
+# GitLab API Token
+GITLAB_TOKEN ?=
 # PostHog Project ID
 POSTHOG_PROJECT_ID   ?=
 # PostHog Project token
@@ -161,7 +163,7 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 # 值里不要带空格和单引号；wake-build 会把它写成 build.ldflags 的单元素列表（Wake 要求数组）。
 # REPO_SOURCE 由流水线传入（github / cnb），是升级源的唯一依据；为空时按 GitHub 源处理。
 BUILDINFO_PKG = cnb.cool/dtapp/kai/internal/buildinfo
-WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) -X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) -X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE) -X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) -X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID) -X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)
+WAILS3_LDFLAGS ?= -X $(BUILDINFO_PKG).GithubToken=$(GITHUB_TOKEN) -X $(BUILDINFO_PKG).CnbToken=$(CNB_TOKEN) -X $(BUILDINFO_PKG).GitlabToken=$(GITLAB_TOKEN) -X $(BUILDINFO_PKG).RepoSource=$(REPO_SOURCE) -X $(BUILDINFO_PKG).PosthogToken=$(POSTHOG_TOKEN) -X $(BUILDINFO_PKG).PosthogProjectID=$(POSTHOG_PROJECT_ID) -X $(BUILDINFO_PKG).BuildTime=$(BUILD_TIME)
 BUILDINFO_GOVARS = $(subst -X $(BUILDINFO_PKG).,,$(WAILS3_LDFLAGS))
 
 GORELEASER_EXTRA_ENV ?=

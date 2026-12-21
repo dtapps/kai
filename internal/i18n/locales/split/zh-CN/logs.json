@@ -146,6 +146,8 @@
   "log.updater_download_size_mismatch": "下载大小不符：期望 {{.Expected}}，实际 {{.Actual}}",
   "log.updater_github_api_error": "GitHub API 返回 {{.Status}}：{{.Body}}",
   "log.updater_github_unauthorized": "GitHub 更新渠道鉴权失败：Token 无效或已过期，该渠道暂时不可用（HTTP 401）",
+  "log.updater_gitlab_api_error": "GitLab API 返回 {{.Status}}：{{.Body}}",
+  "log.updater_gitlab_unauthorized": "GitLab 更新渠道鉴权失败：Token 无效、已过期或无权访问（HTTP 401/403）",
   "log.updater_http_status": "HTTP 状态码 {{.Status}}",
   "log.updater_init_failed": "初始化更新器失败",
   "log.updater_matcher_check": "AssetMatcher 检查 #{{.Index}}: {{.Name}}",

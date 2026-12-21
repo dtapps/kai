@@ -300,6 +300,8 @@
   "log.updater_download_size_mismatch": "Downloaded size mismatch: expected {{.Expected}}, got {{.Actual}}",
   "log.updater_github_api_error": "GitHub API returned {{.Status}}: {{.Body}}",
   "log.updater_github_unauthorized": "GitHub update channel authentication failed: token invalid or expired; channel temporarily unavailable (HTTP 401)",
+  "log.updater_gitlab_api_error": "GitLab API returned {{.Status}}: {{.Body}}",
+  "log.updater_gitlab_unauthorized": "GitLab update channel authentication failed: token invalid, expired or forbidden (HTTP 401/403)",
   "log.updater_http_status": "HTTP status {{.Status}}",
   "log.updater_init_failed": "Failed to init updater",
   "log.updater_matcher_check": "AssetMatcher checking #{{.Index}}: {{.Name}}",

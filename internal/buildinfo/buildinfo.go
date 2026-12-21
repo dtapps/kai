@@ -33,6 +33,7 @@ var (
 	// 升级相关 token（GitHub 源 / CNB 镜像源）。本地 dev 未注入则为空，不影响运行。
 	GithubToken = ""
 	CnbToken    = ""
+	GitlabToken = ""
 	// GitCommit 构建时注入的提交哈希（CI 通过 -ldflags 注入，本地为空）。
 	GitCommit = ""
 	// BuildTime 构建时注入的时间（RFC3339 UTC，CI 通过 -ldflags 注入，本地为空）。
@@ -117,6 +118,9 @@ func IsCNB() bool { return RepoSource == "cnb" }
 
 // IsGitHub 当前二进制是否由 GitHub 平台构建发布
 func IsGitHub() bool { return RepoSource == "github" }
+
+// IsGitLab 当前二进制是否由 GitLab 平台构建发布
+func IsGitLab() bool { return RepoSource == "gitlab" }
 
 // DataHome 返回数据根目录名（按模式切换，不含 home 前缀）
 func DataHome() string {

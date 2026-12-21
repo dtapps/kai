@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -42,6 +44,21 @@ func normalizeOpenAIBaseURL(raw string) string {
 	return ep
 }
 
+// isLoopbackHTTPURL 判断 URL 是否为直连 loopback 的明文 HTTP 地址
+// （localhost 或字面量回环 IP），用于放行 SDK 的本地开发场景。
+func isLoopbackHTTPURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // NewOpenAI 创建 OpenAI 兼容翻译引擎。
 func NewOpenAI(cfg *EngineConfig, client *http.Client) Translator {
 	ex := parseLLMExtra(cfg.Extra)
@@ -58,6 +75,11 @@ func NewOpenAI(cfg *EngineConfig, client *http.Client) Translator {
 	// 避免 SDK 再拼一次导致 /chat/completions/chat/completions 重复路径。
 	if ep := normalizeOpenAIBaseURL(cfg.Endpoint); ep != "" {
 		opts = append(opts, option.WithBaseURL(ep))
+		// SDK 要求带认证的请求必须走 HTTPS；仅对直连 loopback 的 HTTP 端点
+		// （本地自建兼容服务 / httptest）显式放行，其余明文 HTTP 仍由 SDK 拒绝。
+		if isLoopbackHTTPURL(ep) {
+			opts = append(opts, option.WithUnsafeAllowHTTP())
+		}
 	}
 	// 复用项目统一 http.Client，并克隆为带引擎级超时的独立实例（超时同步到 HTTP 层），
 	// 避免直接改共享全局 client 的 Timeout 相互影响。
@@ -119,7 +141,7 @@ func (o *openaiTranslator) Translate(ctx context.Context, req model.TranslateReq
 			}
 			return nil, fmt.Errorf(i18n.T("err.openai_api_error"), apiErr.Message)
 		}
-		return nil, fmt.Errorf(i18n.T("err.openai_do"), err, err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("err.openai_do"), err)
 	}
 
 	if len(completion.Choices) == 0 {

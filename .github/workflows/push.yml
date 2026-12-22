@@ -45,15 +45,15 @@ jobs:
           - os: macos-26
             goos: darwin
             goarch: arm64
-          - os: macos-26-intel
-            goos: darwin
-            goarch: amd64
+          # - os: macos-26-intel
+          #   goos: darwin
+          #   goarch: amd64
           - os: windows-2025
             goos: windows
             goarch: amd64
-          - os: windows-11-arm
-            goos: windows
-            goarch: arm64
+          # - os: windows-11-arm
+          #   goos: windows
+          #   goarch: arm64
 
     runs-on: ${{ matrix.os }}
 
@@ -287,9 +287,9 @@ jobs:
           - os: ubuntu-26.04
             goos: linux
             goarch: amd64
-          - os: ubuntu-26.04-arm
-            goos: linux
-            goarch: arm64
+          # - os: ubuntu-26.04-arm
+          #   goos: linux
+          #   goarch: arm64
 
     runs-on: ${{ matrix.os }}
     container:

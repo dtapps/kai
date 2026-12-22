@@ -98,6 +98,7 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/wails3-wake-signing.yml
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
     # 构建期变量由 make wake-build 写入 wails.yaml 的 build.ldflags；token 由 imports 的 kai.yml 提供。
   stages:
     # 等版本门禁通过，并接收解析后的版本号与预发布标记。

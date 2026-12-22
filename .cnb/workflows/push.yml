@@ -15,12 +15,22 @@
       - ./scripts/ci:copy-on-write # 模板脚本缓存；卷会整体挂载该目录，同步前需先还原跟踪文件
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
   stages:
     - name: 同步脚本
       script: |
         # 卷会整体挂载 scripts/ci，先把本次提交里跟踪的脚本还原（未跟踪的模板脚本由缓存/下载提供）
         git checkout -- scripts/ci
         make fetch-scripts
+        
+    - name: 按需重装 golangci-lint
+      script: |
+        REQ=$(awk '$1=="go"{print $2; exit}' go.mod)
+        BIN_GO=$(golangci-lint version 2>/dev/null | sed -n 's/.*built with go\([^ ]*\).*/\1/p' | head -1)
+        if [ -z "$BIN_GO" ] || [ "$(printf '%s\n%s\n' "$BIN_GO" "$REQ" | sort -V | head -1)" != "$REQ" ]; then
+          echo "golangci-lint built with go${BIN_GO:-unknown}, go.mod requires ${REQ}, reinstalling..."
+          GOTOOLCHAIN="go${REQ}" GOBIN=/go/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+        fi
 
     - name: 安装全部 Go 依赖
       script: make deps-go

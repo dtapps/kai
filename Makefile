@@ -363,15 +363,24 @@ check-go-vet: ## 运行 Go 静态检查
 	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
 	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
 
+# golangci-lint 不存在，或构建它的 Go 版本低于 go.mod 要求 / 当前 Go 工具链时跳过
 .PHONY: check-go-lint
 check-go-lint: ## 运行 Go lint 扫描
 	@echo "[Check] -> 运行 Go lint 扫描 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
-	@for os_arch in $(LINT_PLATFORMS); do \
+	@REQ=$$(awk '$$1=="go"{print $$2; exit}' go.mod); \
+	GO_VER=$$(go version | awk '{print $$3}' | sed 's/^go//'); \
+	BIN_GO=$$(golangci-lint version 2>/dev/null | sed -n 's/.*built with go\([^ ]*\).*/\1/p'); \
+	NEED=$$(printf '%s\n%s\n' "$$REQ" "$$GO_VER" | sort -V | tail -1); \
+	if [ -z "$$BIN_GO" ] || [ "$$(printf '%s\n%s\n' "$$BIN_GO" "$$NEED" | sort -V | head -1)" != "$$NEED" ]; then \
+		echo "  -> golangci-lint 不存在或版本不匹配 (built with go$${BIN_GO:-?}, 需要 go$$NEED)，跳过"; \
+		exit 0; \
+	fi; \
+	for os_arch in $(LINT_PLATFORMS); do \
 		os=$$(echo $$os_arch | cut -d'/' -f1); \
 		arch=$$(echo $$os_arch | cut -d'/' -f2); \
 		echo "  -> $$os 平台 ($$arch)"; \
 		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint fmt; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint run --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN); \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint run --build-tags $(LINT_TAGS); \
 	done
 
 .PHONY: check-go-fix

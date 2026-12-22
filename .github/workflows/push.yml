@@ -222,6 +222,7 @@ jobs:
         run: mkdir -p frontend/dist && touch frontend/dist/index.html
 
       # - name: 格式化/修复项目
+      #   if: steps.dedup.outputs.skip != 'true'
       #   shell: bash
       #   run: make format
 
@@ -296,6 +297,7 @@ jobs:
       image: ghcr.io/dtapps/golang/wails3:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        # GOTOOLCHAIN: auto
     steps:
       # 矩阵 Job 无法在 Job 级按矩阵项跳过（Job 级 if 不含 matrix 上下文），
       # 因此用步骤级 if：命中历史成功记录时，下面所有步骤整体跳过。
@@ -318,6 +320,36 @@ jobs:
         uses: dtapps/ci-templates@v1.3.4
         with:
           with: wails3
+
+      # 镜像自带 Go 低于 go.mod 要求时才补装，否则直接用镜像的
+      - name: 检查 Go 版本
+        if: steps.dedup.outputs.skip != 'true'
+        id: go
+        run: |
+          REQ=$(awk '$1=="go"{print $2}' go.mod)
+          CUR=$(go version | awk '{print $3}' | sed 's/^go//')
+          [ "$(printf '%s\n%s\n' "$CUR" "$REQ" | sort -V | head -1)" = "$REQ" ] || echo "need=1" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 Go
+        if: steps.dedup.outputs.skip != 'true' && steps.go.outputs.need == '1'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+          # 自带缓存与下方手动 actions/cache 的 Go module / Go build 缓存完全重复（缓存模块缓存+编译缓存），
+          # 且只认精确 key、无 restore-keys，依赖变更后冷启动；统一由手动缓存管理（与容器 job 一致）。
+          # 注意 setup-go 的 cache 默认即为 true，必须显式 false 才能关闭。
+          cache: false
+          # cache: true
+
+      - name: 安装 golangci-lint
+        if: steps.dedup.outputs.skip != 'true' && steps.go.outputs.need == '1'
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: latest
+          install-mode: goinstall
+          install-only: true
+          skip-cache: false
+          skip-save-cache: false
 
       # 镜像内 GOPATH=/go、工具在 /go/bin 且已在 PATH，缓存路径按容器内实际目录写。
       # key 带上架构：amd64 与 arm64 的编译缓存不能混用。
@@ -384,6 +416,7 @@ jobs:
         run: mkdir -p frontend/dist && touch frontend/dist/index.html
 
       # - name: 格式化/修复项目
+      #   if: steps.dedup.outputs.skip != 'true'
       #   shell: bash
       #   run: make format
 

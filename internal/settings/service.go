@@ -220,6 +220,15 @@ type Service struct {
 
 // NewService 创建配置服务：建目录、读/写默认、监听文件变更。
 func NewService(dataDir string) (*Service, error) {
+	return newService(dataDir, true)
+}
+
+// newService 内部构造：watch 为 false 时不启动文件监听。
+// 供测试使用：viper 的 WatchConfig 无法关闭，每个实例都会泄漏 watcher goroutine，
+// 而测试用 t.TempDir() 在结束后删目录会触发 watcher 关闭流程，
+// 与后续测试的文件操作并发时存在关闭已被复用的 fd 的竞态，
+// 导致新文件 close 报 "bad file descriptor"（仅 macOS/kqueue 出现）。
+func newService(dataDir string, watch bool) (*Service, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("创建数据目录失败: %w", err)
 	}
@@ -258,7 +267,9 @@ func NewService(dataDir string) (*Service, error) {
 		return nil, fmt.Errorf("写入配置失败: %w", err)
 	}
 
-	s.startWatching()
+	if watch {
+		s.startWatching()
+	}
 	return s, nil
 }
 

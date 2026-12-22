@@ -75,7 +75,8 @@ func TestDefaultSettings(t *testing.T) {
 func TestNewServiceCreatesFileWithDefaults(t *testing.T) {
 	dir := t.TempDir()
 
-	s, err := NewService(dir)
+	// 不启动文件监听的构造：避免 watcher goroutine 泄漏与 TempDir 删除时的 fd 竞态。
+	s, err := newService(dir, false)
 	if err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}
@@ -95,7 +96,7 @@ func TestNewServiceCreatesFileWithDefaults(t *testing.T) {
 // 首次运行写出的文件必须是合法 JSON，且能被再次读回。
 func TestNewServiceFileIsValidJSON(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := NewService(dir); err != nil {
+	if _, err := newService(dir, false); err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}
 
@@ -117,7 +118,7 @@ func TestNewServiceFileIsValidJSON(t *testing.T) {
 func TestSaveAndReload(t *testing.T) {
 	dir := t.TempDir()
 
-	s, err := NewService(dir)
+	s, err := newService(dir, false)
 	if err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}
@@ -135,7 +136,7 @@ func TestSaveAndReload(t *testing.T) {
 		t.Fatalf("Save 失败: %v", err)
 	}
 
-	again, err := NewService(dir)
+	again, err := newService(dir, false)
 	if err != nil {
 		t.Fatalf("重新加载失败: %v", err)
 	}
@@ -165,7 +166,7 @@ func TestPartialConfigFillsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := NewService(dir)
+	s, err := newService(dir, false)
 	if err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}
@@ -193,7 +194,7 @@ func TestDeprecatedKeysAreDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewService(dir); err != nil {
+	if _, err := newService(dir, false); err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}
 
@@ -212,7 +213,7 @@ func TestNewServiceBadJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewService(dir); err == nil {
+	if _, err := newService(dir, false); err == nil {
 		t.Fatal("非法 JSON 应返回错误")
 	}
 }
@@ -224,7 +225,7 @@ func TestNewServiceUnwritableDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewService(filepath.Join(blocker, "sub")); err == nil {
+	if _, err := newService(filepath.Join(blocker, "sub"), false); err == nil {
 		t.Fatal("目录不可创建时应返回错误")
 	}
 }
@@ -232,6 +233,7 @@ func TestNewServiceUnwritableDir(t *testing.T) {
 // 外部修改配置文件后，OnChange 回调应在防抖窗口后被触发。
 func TestOnChangeFiresOnExternalEdit(t *testing.T) {
 	dir := t.TempDir()
+	// 这里是唯一需要真实文件监听的用例，必须走带 watcher 的构造。
 	s, err := NewService(dir)
 	if err != nil {
 		t.Fatalf("NewService 失败: %v", err)
@@ -263,7 +265,7 @@ func TestOnChangeFiresOnExternalEdit(t *testing.T) {
 // Get 返回的 Path 必须始终指向磁盘上的真实文件。
 func TestPathSurvivesReload(t *testing.T) {
 	dir := t.TempDir()
-	s, err := NewService(dir)
+	s, err := newService(dir, false)
 	if err != nil {
 		t.Fatalf("NewService 失败: %v", err)
 	}

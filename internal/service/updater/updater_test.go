@@ -15,6 +15,7 @@ import (
 	cnbapi "cnb.cool/cnb/sdk/go-cnb/cnb/types/api"
 	"cnb.cool/dtapp/kai/internal/buildinfo"
 	"cnb.cool/dtapp/kai/internal/i18n"
+	giteemodels "gitee.com/sdk/golang-sdk-v5/models"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
@@ -33,7 +34,7 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocale(oldLocale) })
 
 	for _, locale := range []string{"zh-CN", "en-US"} {
-		for _, source := range []string{sourceGitHub, sourceCNB, sourceGitLab} {
+		for _, source := range []string{sourceGitHub, sourceCNB, sourceGitLab, sourceGitee} {
 			t.Run(locale+"/"+source, func(t *testing.T) {
 				i18n.SetLocale(locale)
 				withRepoSource(t, source)
@@ -47,6 +48,8 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 							wantHost = "cnb.cool"
 						} else if source == sourceGitLab {
 							wantHost = "gitlab.com"
+						} else if source == sourceGitee {
+							wantHost = "gitee.com"
 						}
 						if err != nil || parsed.Hostname() != wantHost {
 							t.Fatalf("proxy target = %s, want %s", req.URL, wantHost)
@@ -72,6 +75,24 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 							case strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
 								writeChecksum(t, w)
 							case strings.Contains(r.URL.Path, "/downloads/"):
+								_, _ = io.WriteString(w, "update-package")
+							default:
+								http.NotFound(w, r)
+							}
+							return
+						}
+						if strings.Contains(r.URL.Path, "/api/v5/repos/") {
+							w.Header().Set("Content-Type", "application/json")
+							switch {
+							case strings.Contains(r.URL.Path, "/compare/"):
+								_, _ = io.WriteString(w, `{"commits":[]}`)
+							case strings.HasSuffix(r.URL.Path, "/attach_files"):
+								_, _ = io.WriteString(w, `[{"id":1,"name":"updater-test-darwin-arm64.zip","size":14,"browser_download_url":"https://gitee.com/dtapps/kai/releases/download/v2.0.0/updater-test-darwin-arm64.zip"},{"id":2,"name":"SHA256SUMS","size":70,"browser_download_url":"https://gitee.com/dtapps/kai/releases/download/v2.0.0/SHA256SUMS"}]`)
+							case strings.HasSuffix(r.URL.Path, "/releases"):
+								_, _ = io.WriteString(w, `[{"id":1,"tag_name":"v2.0.0","name":"2.0.0","body":"notes","created_at":"2026-11-01T10:00:00Z","target_commitish":"main"}]`)
+							case strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
+								writeChecksum(t, w)
+							case strings.Contains(r.URL.Path, "/releases/download/"):
 								_, _ = io.WriteString(w, "update-package")
 							default:
 								http.NotFound(w, r)
@@ -118,6 +139,7 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 					cnbToken:     "test-token",
 					githubToken:  "test-token",
 					gitlabToken:  "test-token",
+					giteeToken:   "test-token",
 					repo:         "dtapps/kai",
 					assetMatcher: testAssetMatcher,
 				}
@@ -143,6 +165,8 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 					expectedHost, otherHost = "api.cnb.cool", "github.com"
 				} else if source == sourceGitLab {
 					expectedHost, otherHost = "gitlab.com", "github.com"
+				} else if source == sourceGitee {
+					expectedHost, otherHost = "gitee.com", "github.com"
 				}
 				if len(requested) == 0 || !strings.Contains(requested[0], expectedHost) {
 					t.Fatalf("Requests = %v, want first request to %s", requested, expectedHost)
@@ -452,7 +476,7 @@ func TestMirrorProviderChecksumStaysOnConfiguredSource(t *testing.T) {
 }
 
 func TestMirrorProviderSkipsCompareForNonNewerReleases(t *testing.T) {
-	for _, source := range []string{sourceGitHub, sourceCNB, sourceGitLab} {
+	for _, source := range []string{sourceGitHub, sourceCNB, sourceGitLab, sourceGitee} {
 		t.Run(source, func(t *testing.T) {
 			withRepoSource(t, source)
 			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -472,6 +496,11 @@ func TestMirrorProviderSkipsCompareForNonNewerReleases(t *testing.T) {
 						body = `[
 							{"tag_name":"v1.0.0","released_at":"2026-11-01T10:00:00Z"},
 							{"tag_name":"v0.9.0","released_at":"2026-10-01T10:00:00Z"}
+						]`
+					} else if source == sourceGitee {
+						body = `[
+							{"id":1,"tag_name":"v1.0.0","created_at":"2026-11-01T10:00:00Z"},
+							{"id":2,"tag_name":"v0.9.0","created_at":"2026-10-01T10:00:00Z"}
 						]`
 					} else {
 						body = `[
@@ -562,6 +591,79 @@ func TestMirrorProviderGitLabIgnoresOtherBranches(t *testing.T) {
 		client:       client,
 		repo:         "dtapps/kai",
 		gitlabToken:  "test-token",
+		assetMatcher: testAssetMatcher,
+		prerelease:   func() bool { return true },
+	}
+	rel, err := m.Check(context.Background(), wailsupdater.CheckRequest{CurrentVersion: "1.0.0", Platform: "darwin", Arch: "arm64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel == nil || rel.Version != "1.2.0" || rel.Channel != "stable" {
+		t.Fatalf("Release = %+v, want main-only v1.2.0", rel)
+	}
+}
+
+func TestGiteeReleaseCandidates(t *testing.T) {
+	rels := []*giteemodels.Release{
+		{TagName: "v1.0.0"},
+		{TagName: "v2.0.0-rc.1"},
+		{TagName: "v2.0.0-rc.2", Prerelease: true},
+		{TagName: "v2.0.0-nightly.20261214"},
+		{TagName: "not-semver"},
+		nil,
+	}
+	if got := giteeReleaseCandidates(rels, "v1.0.0", false); len(got) != 0 {
+		t.Fatalf("stable candidates = %+v, want none", got)
+	}
+	got := giteeReleaseCandidates(rels, "v1.0.0", true)
+	want := []string{"v2.0.0-rc.2", "v2.0.0-rc.1", "v2.0.0-nightly.20261214"}
+	if len(got) != len(want) {
+		t.Fatalf("prerelease candidates = %+v, want %v", got, want)
+	}
+	for i, tag := range want {
+		if got[i].TagName != tag {
+			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].TagName, tag)
+		}
+	}
+}
+
+func TestMirrorProviderGiteeIgnoresOtherBranches(t *testing.T) {
+	withRepoSource(t, sourceGitee)
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch {
+		case strings.Contains(req.URL.Path, "/compare/"):
+			if !strings.Contains(req.URL.Path, "/compare/"+updaterBranch+"...") {
+				t.Fatalf("compare path = %s, want base %s", req.URL.Path, updaterBranch)
+			}
+			if strings.HasSuffix(req.URL.Path, "...v1.2.0") {
+				body = `{"commits":[]}`
+			} else {
+				body = `{"commits":[{}]}`
+			}
+		case strings.HasSuffix(req.URL.Path, "/attach_files"):
+			body = `[
+				{"id":1,"name":"updater-test-darwin-arm64.zip","size":14,"browser_download_url":"https://gitee.com/dtapps/kai/releases/download/v1.2.0/updater-test-darwin-arm64.zip"},
+				{"id":2,"name":"SHA256SUMS","size":70,"browser_download_url":"https://gitee.com/dtapps/kai/releases/download/v1.2.0/SHA256SUMS"}
+			]`
+		case strings.HasSuffix(req.URL.Path, "/releases"):
+			body = `[
+				{"id":9,"tag_name":"v9.0.0","created_at":"2026-11-01T10:00:00Z"},
+				{"id":8,"tag_name":"v8.0.0-beta.1","prerelease":true,"created_at":"2026-11-01T10:00:00Z"},
+				{"id":1,"tag_name":"v1.2.0","name":"1.2.0","created_at":"2026-11-01T10:00:00Z"}
+			]`
+		case strings.HasSuffix(req.URL.Path, "/SHA256SUMS"):
+			body = strings.Repeat("a", 64) + "  updater-test-darwin-arm64.zip\n"
+		default:
+			t.Fatalf("unexpected request: %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	m := &mirrorProvider{
+		checkClient:  client,
+		client:       client,
+		repo:         "dtapps/kai",
+		giteeToken:   "test-token",
 		assetMatcher: testAssetMatcher,
 		prerelease:   func() bool { return true },
 	}

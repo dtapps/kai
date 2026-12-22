@@ -144,6 +144,8 @@
   "log.updater_dev_verify_missing": "开发版本（{{.Version}}）：{{.File}} 缺少校验摘要，无法检查一致性，不执行安装",
   "log.updater_download_all_failed": "所有下载源均失败",
   "log.updater_download_size_mismatch": "下载大小不符：期望 {{.Expected}}，实际 {{.Actual}}",
+  "log.updater_gitee_api_error": "Gitee API 返回 {{.Status}}：{{.Body}}",
+  "log.updater_gitee_unauthorized": "Gitee 更新渠道鉴权失败：Token 无效、已过期或无权访问（HTTP 401/403）",
   "log.updater_github_api_error": "GitHub API 返回 {{.Status}}：{{.Body}}",
   "log.updater_github_unauthorized": "GitHub 更新渠道鉴权失败：Token 无效或已过期，该渠道暂时不可用（HTTP 401）",
   "log.updater_gitlab_api_error": "GitLab API 返回 {{.Status}}：{{.Body}}",

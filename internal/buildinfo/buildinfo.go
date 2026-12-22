@@ -34,6 +34,7 @@ var (
 	GithubToken = ""
 	CnbToken    = ""
 	GitlabToken = ""
+	GiteeToken  = ""
 	// GitCommit 构建时注入的提交哈希（CI 通过 -ldflags 注入，本地为空）。
 	GitCommit = ""
 	// BuildTime 构建时注入的时间（RFC3339 UTC，CI 通过 -ldflags 注入，本地为空）。
@@ -121,6 +122,9 @@ func IsGitHub() bool { return RepoSource == "github" }
 
 // IsGitLab 当前二进制是否由 GitLab 平台构建发布
 func IsGitLab() bool { return RepoSource == "gitlab" }
+
+// IsGitee 当前二进制是否由 Gitee 平台构建发布
+func IsGitee() bool { return RepoSource == "gitee" }
 
 // DataHome 返回数据根目录名（按模式切换，不含 home 前缀）
 func DataHome() string {

@@ -22,6 +22,10 @@ import (
 	cnbapi "cnb.cool/cnb/sdk/go-cnb/cnb/types/api"
 	"cnb.cool/dtapp/kai/internal/buildinfo"
 	"cnb.cool/dtapp/kai/internal/i18n"
+	giteeadapter "gitee.com/sdk/golang-sdk-v5/adapter"
+	giteeclient "gitee.com/sdk/golang-sdk-v5/client"
+	giteerepositories "gitee.com/sdk/golang-sdk-v5/client/repositories"
+	giteemodels "gitee.com/sdk/golang-sdk-v5/models"
 	githubsdk "github.com/google/go-github/v93/github"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
@@ -54,6 +58,9 @@ const (
 
 	// gitlabRepoSlug：GitLab 仓库路径。
 	gitlabRepoSlug = "dtapps/kai"
+
+	// giteeRepoSlug：Gitee 仓库路径。
+	giteeRepoSlug = "dtapps/kai"
 )
 
 // 更新源标识。
@@ -61,6 +68,7 @@ const (
 	sourceGitHub = "github"
 	sourceCNB    = "cnb"
 	sourceGitLab = "gitlab"
+	sourceGitee  = "gitee"
 
 	// updaterBranch 只接受以 main 分支为发布目标的 Release。
 	// GitHub target_commitish 可能是分支名也可能是提交 SHA，CNB tag_commitish 始终是 SHA，
@@ -87,6 +95,8 @@ type mirrorProvider struct {
 	// gitlabToken / gitlabBaseURL 用于 GitLab SDK 检测（公开仓库可不带 Token）。
 	gitlabToken   string
 	gitlabBaseURL string
+	// giteeToken 用于 Gitee SDK 检测（公开仓库可不带 Token）。
+	giteeToken string
 	// assetMatcher 复用 github provider 的平台匹配逻辑。
 	assetMatcher github.AssetMatcher
 	// devNoInstall 为 true 时 Download 照常下载并校验一致性，但以错误结束、不进入安装。
@@ -102,7 +112,7 @@ type mirrorProvider struct {
 // 两者都来自 network 包，复用全局 transport（UA 注入、代理、自定义 DNS）。
 // prerelease 为预发布通道开关的实时读取函数（读 settings.json 的 updater.prerelease），
 // 每次检测时求值，使设置切换无需重启应用。
-func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Client, cnbToken, gitlabToken string, prerelease func() bool) (*mirrorProvider, error) {
+func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Client, cnbToken, gitlabToken, giteeToken string, prerelease func() bool) (*mirrorProvider, error) {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	if base == "" {
 		base = "https://api.github.com"
@@ -121,6 +131,7 @@ func newMirrorProvider(cfg github.Config, checkClient, downloadClient *http.Clie
 		cnbToken:      strings.TrimSpace(cnbToken),
 		gitlabToken:   strings.TrimSpace(gitlabToken),
 		gitlabBaseURL: gitlabAPIBase,
+		giteeToken:    strings.TrimSpace(giteeToken),
 		assetMatcher:  matcher,
 		devNoInstall:  buildinfo.IsDev(),
 	}, nil
@@ -134,6 +145,9 @@ func (m *mirrorProvider) Name() string { return "github-cnb-mirror" }
 // 渠道完全由构建期注入的 RepoSource 决定：CNB 产物只走 CNB 源，
 // 其余（GitHub 产物 / 本地 dev 未注入）走 GitHub 源，不做跨源回退，用户不可切换。
 func (m *mirrorProvider) selectedSource() string {
+	if buildinfo.IsGitee() {
+		return sourceGitee
+	}
 	if buildinfo.IsGitLab() {
 		return sourceGitLab
 	}
@@ -169,6 +183,9 @@ func (m *mirrorProvider) Check(ctx context.Context, req wailsupdater.CheckReques
 	}
 	if source == sourceGitLab {
 		return m.checkStableGitLab(ctx, req)
+	}
+	if source == sourceGitee {
+		return m.checkStableGitee(ctx, req)
 	}
 	return m.checkStableGitHub(ctx, req)
 }
@@ -391,6 +408,207 @@ func (m *mirrorProvider) checkStableGitLab(ctx context.Context, req wailsupdater
 	}
 	out.Channel = releaseChannel(isPrereleaseTag(picked.TagName))
 	return out, nil
+}
+
+func (m *mirrorProvider) checkStableGitee(ctx context.Context, req wailsupdater.CheckRequest) (*wailsupdater.Release, error) {
+	client := m.newGiteeClient()
+	owner, name := m.giteeOwnerRepo()
+	page, perPage := int32(1), int32(20)
+	params := giteerepositories.NewGetReleasesParamsWithContext(ctx)
+	params.SetOwner(owner)
+	params.SetRepo(name)
+	params.SetPage(&page)
+	params.SetPerPage(&perPage)
+	params.SetHTTPClient(m.checkClient)
+	params.SetAccessToken(m.giteeAccessToken())
+	listResp, err := client.Repositories.GetReleases(params)
+	if err != nil {
+		switch code := giteeadapter.GetErrorCode(err); code {
+		case http.StatusNotFound:
+			return nil, nil
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_gitee_unauthorized"))
+		case 0:
+			return nil, err
+		default:
+			return nil, fmt.Errorf("%s", i18n.T("log.updater_gitee_api_error", "Status", code, "Body", err.Error()))
+		}
+	}
+	if listResp == nil {
+		return nil, nil
+	}
+	list := listResp.Payload
+	slog.Info(i18n.T("log.updater_release_list",
+		"Count", len(list), "Current", req.CurrentVersion, "Items", giteeReleaseSummary(list)))
+	candidates := giteeReleaseCandidates(list, req.CurrentVersion, m.preReleaseEnabled())
+	slog.Info(i18n.T("log.updater_release_filtered",
+		"Count", len(candidates), "Current", req.CurrentVersion, "Items", giteeReleaseSummary(candidates)))
+	if len(candidates) == 0 {
+		slog.Info(i18n.T("log.updater_release_none"))
+		return nil, nil
+	}
+	cache := make(map[string]bool)
+	var picked *giteemodels.Release
+	for _, c := range candidates {
+		ok, err := m.commitOnUpdaterBranch(ctx, sourceGitee, c.TagName, cache)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			picked = c
+			break
+		}
+	}
+	if picked == nil {
+		slog.Info(i18n.T("log.updater_release_none"))
+		return nil, nil
+	}
+	slog.Info(i18n.T("log.updater_release_picked", "Tag", picked.TagName))
+	assets, checksumURL, err := m.giteeReleaseAssets(ctx, client, picked)
+	if err != nil {
+		return nil, err
+	}
+	extraMeta := map[string]any{}
+	if checksumURL != "" {
+		extraMeta["gitee.checksum.url"] = checksumURL
+	}
+	out, err := m.buildRelease(ctx, req, picked.TagName, picked.Name, picked.Body,
+		m.giteeReleaseURL(picked), false, giteeReleasedAt(picked), assets, nil, extraMeta)
+	if err != nil || out == nil {
+		return out, err
+	}
+	out.Channel = releaseChannel(picked.Prerelease || isPrereleaseTag(picked.TagName))
+	return out, nil
+}
+
+func (m *mirrorProvider) newGiteeClient() *giteeclient.Gitee {
+	return giteeclient.NewHTTPClient(nil)
+}
+
+func (m *mirrorProvider) giteeOwnerRepo() (string, string) {
+	slug := strings.TrimSpace(m.repo)
+	if slug == "" {
+		slug = giteeRepoSlug
+	}
+	owner, name, ok := strings.Cut(slug, "/")
+	if !ok || owner == "" || name == "" {
+		owner, name, _ = strings.Cut(giteeRepoSlug, "/")
+	}
+	return owner, name
+}
+
+func (m *mirrorProvider) giteeAccessToken() *string {
+	if m.giteeToken == "" {
+		return nil
+	}
+	token := m.giteeToken
+	return &token
+}
+
+func (m *mirrorProvider) giteeReleaseAssets(ctx context.Context, client *giteeclient.Gitee, rel *giteemodels.Release) ([]github.ReleaseAsset, string, error) {
+	if rel == nil || rel.ID == 0 {
+		return nil, "", nil
+	}
+	owner, name := m.giteeOwnerRepo()
+	page, perPage := int32(1), int32(100)
+	params := giteerepositories.NewGetReleasesReleaseIDAttachFilesParamsWithContext(ctx)
+	params.SetOwner(owner)
+	params.SetRepo(name)
+	params.SetReleaseID(rel.ID)
+	params.SetPage(&page)
+	params.SetPerPage(&perPage)
+	params.SetHTTPClient(m.checkClient)
+	params.SetAccessToken(m.giteeAccessToken())
+	resp, err := client.Repositories.GetReleasesReleaseIDAttachFiles(params)
+	if err != nil {
+		switch code := giteeadapter.GetErrorCode(err); code {
+		case http.StatusNotFound:
+			return nil, "", nil
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, "", fmt.Errorf("%s", i18n.T("log.updater_gitee_unauthorized"))
+		case 0:
+			return nil, "", err
+		default:
+			return nil, "", fmt.Errorf("%s", i18n.T("log.updater_gitee_api_error", "Status", code, "Body", err.Error()))
+		}
+	}
+	if resp == nil {
+		return nil, "", nil
+	}
+	assets := make([]github.ReleaseAsset, 0, len(resp.Payload))
+	checksumURL := ""
+	for _, f := range resp.Payload {
+		if f == nil || f.Name == "" || f.BrowserDownloadURL == "" {
+			continue
+		}
+		if f.Name == checksumAsset {
+			checksumURL = f.BrowserDownloadURL
+		}
+		assets = append(assets, github.ReleaseAsset{
+			Name: f.Name,
+			Size: int64(f.Size),
+			URL:  f.BrowserDownloadURL,
+		})
+	}
+	return assets, checksumURL, nil
+}
+
+func (m *mirrorProvider) giteeReleaseURL(rel *giteemodels.Release) string {
+	if rel == nil || rel.TagName == "" {
+		return ""
+	}
+	repo := strings.TrimSpace(m.repo)
+	if repo == "" {
+		repo = giteeRepoSlug
+	}
+	return fmt.Sprintf("https://gitee.com/%s/releases/tag/%s", repo, rel.TagName)
+}
+
+func giteeReleasedAt(rel *giteemodels.Release) time.Time {
+	if rel == nil {
+		return time.Time{}
+	}
+	return time.Time(rel.CreatedAt)
+}
+
+func giteeReleaseCandidates(rels []*giteemodels.Release, currentVersion string, includePrerelease bool) []*giteemodels.Release {
+	var out []*giteemodels.Release
+	for _, rel := range rels {
+		if rel == nil {
+			continue
+		}
+		tag := canonicalSemver(rel.TagName)
+		if !semver.IsValid(tag) {
+			continue
+		}
+		if !includePrerelease && (rel.Prerelease || isPrereleaseTag(rel.TagName)) {
+			continue
+		}
+		if !isNewerVersion(rel.TagName, currentVersion) {
+			continue
+		}
+		out = append(out, rel)
+	}
+	slices.SortStableFunc(out, func(a, b *giteemodels.Release) int {
+		return semver.Compare(canonicalSemver(b.TagName), canonicalSemver(a.TagName))
+	})
+	return out
+}
+
+func giteeReleaseSummary(list []*giteemodels.Release) string {
+	if len(list) == 0 {
+		return "-"
+	}
+	items := make([]string, 0, len(list))
+	for _, r := range list {
+		if r == nil {
+			items = append(items, "<nil>")
+			continue
+		}
+		items = append(items, fmt.Sprintf("%s(pre=%t,id=%d,commit=%s)",
+			r.TagName, r.Prerelease, r.ID, r.TargetCommitish))
+	}
+	return strings.Join(items, ", ")
 }
 
 func (m *mirrorProvider) gitlabBase() string {
@@ -730,7 +948,7 @@ func (m *mirrorProvider) commitOnUpdaterBranch(ctx context.Context, source, comm
 	if isUpdaterBranchName(commitish) {
 		return true, nil
 	}
-	if source != sourceGitLab && !isCommitSHA(commitish) {
+	if source != sourceGitLab && source != sourceGitee && !isCommitSHA(commitish) {
 		// 其他分支名（dev / feature/x 等）一律不参与候选。
 		return false, nil
 	}
@@ -745,6 +963,8 @@ func (m *mirrorProvider) commitOnUpdaterBranch(ctx context.Context, source, comm
 		ok, err = m.cnbCommitOnUpdaterBranch(ctx, commitish)
 	} else if source == sourceGitLab {
 		ok, err = m.gitlabCommitOnUpdaterBranch(ctx, commitish)
+	} else if source == sourceGitee {
+		ok, err = m.giteeCommitOnUpdaterBranch(ctx, commitish)
 	} else {
 		ok, err = m.githubCommitOnUpdaterBranch(ctx, commitish)
 	}
@@ -840,6 +1060,37 @@ func (m *mirrorProvider) gitlabCommitOnUpdaterBranch(ctx context.Context, ref st
 		return true, nil
 	}
 	return len(comp.Commits) == 0, nil
+}
+
+// giteeCommitOnUpdaterBranch 通过 Gitee compare 接口校验 tag 是否属于 main 分支。
+// base=main、head=tag：tag 是 main 的祖先（或同一提交）时，tag 独有的提交列表为空。
+func (m *mirrorProvider) giteeCommitOnUpdaterBranch(ctx context.Context, ref string) (bool, error) {
+	client := m.newGiteeClient()
+	owner, name := m.giteeOwnerRepo()
+	params := giteerepositories.NewGetCompareBaseHeadParamsWithContext(ctx)
+	params.SetOwner(owner)
+	params.SetRepo(name)
+	params.SetBase(updaterBranch)
+	params.SetHead(ref)
+	params.SetHTTPClient(m.checkClient)
+	params.SetAccessToken(m.giteeAccessToken())
+	resp, err := client.Repositories.GetCompareBaseHead(params)
+	if err != nil {
+		switch code := giteeadapter.GetErrorCode(err); code {
+		case http.StatusNotFound:
+			return false, nil
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return false, fmt.Errorf("%s", i18n.T("log.updater_gitee_unauthorized"))
+		case 0:
+			return false, err
+		default:
+			return false, fmt.Errorf("%s", i18n.T("log.updater_gitee_api_error", "Status", code, "Body", err.Error()))
+		}
+	}
+	if resp == nil || resp.Payload == nil {
+		return false, nil
+	}
+	return len(resp.Payload.Commits) == 0, nil
 }
 
 // githubPublishedAt 返回 GitHub Release 的发布时间，缺失时为零值。
@@ -991,6 +1242,22 @@ func (m *mirrorProvider) Download(ctx context.Context, rel *wailsupdater.Release
 		}
 		candidates = append(candidates,
 			candidate{"dl-stats(gitlab)", dlStatsProxy + glURL},
+		)
+	} else if m.selectedSource() == sourceGitee {
+		gtURL, _ := rel.Metadata["github.asset.url"].(string)
+		if gtURL == "" && tag != "" && file != "" {
+			repo := m.repo
+			if repo == "" {
+				repo = giteeRepoSlug
+			}
+			gtURL = fmt.Sprintf("https://gitee.com/%s/releases/download/%s/%s", repo, tag, file)
+		}
+		parsed, err := url.Parse(gtURL)
+		if gtURL == "" || err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+			return fmt.Errorf("%s", i18n.T("log.updater_release_missing_metadata"))
+		}
+		candidates = append(candidates,
+			candidate{"dl-stats(gitee)", dlStatsProxy + gtURL},
 		)
 	} else {
 		if u := m.buildURL(cnbDownloadTpl, tag, file); u != "" {
@@ -1174,6 +1441,17 @@ func (m *mirrorProvider) fetchChecksumViaMirror(ctx context.Context, rel *wailsu
 				repo = gitlabRepoSlug
 			}
 			urls = append(urls, fmt.Sprintf("%s%s/-/releases/%s/downloads/%s", m.gitlabBase(), repo, tag, sidecar))
+		}
+	} else if m.selectedSource() == sourceGitee {
+		if u, _ := rel.Metadata["gitee.checksum.url"].(string); u != "" {
+			urls = append(urls, u)
+		}
+		if tag != "" {
+			repo := m.repo
+			if repo == "" {
+				repo = giteeRepoSlug
+			}
+			urls = append(urls, fmt.Sprintf("https://gitee.com/%s/releases/download/%s/%s", repo, tag, sidecar))
 		}
 	} else {
 		if tag != "" {

@@ -44,11 +44,12 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 					if req.URL.Hostname() == "dl-stats.dtapp.net" {
 						parsed, err := url.Parse(strings.TrimPrefix(req.URL.String(), dlStatsProxy))
 						wantHost := "github.com"
-						if source == sourceCNB {
+						switch source {
+						case sourceCNB:
 							wantHost = "cnb.cool"
-						} else if source == sourceGitLab {
+						case sourceGitLab:
 							wantHost = "gitlab.com"
-						} else if source == sourceGitee {
+						case sourceGitee:
 							wantHost = "gitee.com"
 						}
 						if err != nil || parsed.Hostname() != wantHost {
@@ -161,11 +162,12 @@ func TestMirrorProviderUsesConfiguredSource(t *testing.T) {
 
 				expectedHost := "api.github.com"
 				otherHost := "cnb.cool"
-				if source == sourceCNB {
+				switch source {
+				case sourceCNB:
 					expectedHost, otherHost = "api.cnb.cool", "github.com"
-				} else if source == sourceGitLab {
+				case sourceGitLab:
 					expectedHost, otherHost = "gitlab.com", "github.com"
-				} else if source == sourceGitee {
+				case sourceGitee:
 					expectedHost, otherHost = "gitee.com", "github.com"
 				}
 				if len(requested) == 0 || !strings.Contains(requested[0], expectedHost) {
@@ -266,37 +268,37 @@ func TestMirrorProviderCNBStableDetection(t *testing.T) {
 }
 
 func TestCNBReleaseCandidates(t *testing.T) {
-	rels := []*cnbapi.Release{
-		{TagName: "v1.0.0", TagCommitish: testMainSHA},
-		{TagName: "v2.0.0-rc.1", TagCommitish: testMainSHA, Prerelease: true},
-		{TagName: "v2.0.0-rc.2", TagCommitish: testMainSHA, Prerelease: true},
-		{TagName: "v2.0.0", TagCommitish: testMainSHA, Draft: true},
-		{TagName: "v2.0.0-nightly.20261214", TagCommitish: testMainSHA, Prerelease: true},
+	rels := []*sourceRelease{
+		convertCNBRelease(&cnbapi.Release{TagName: "v1.0.0", TagCommitish: testMainSHA}),
+		convertCNBRelease(&cnbapi.Release{TagName: "v2.0.0-rc.1", TagCommitish: testMainSHA, Prerelease: true}),
+		convertCNBRelease(&cnbapi.Release{TagName: "v2.0.0-rc.2", TagCommitish: testMainSHA, Prerelease: true}),
+		convertCNBRelease(&cnbapi.Release{TagName: "v2.0.0", TagCommitish: testMainSHA, Draft: true}),
+		convertCNBRelease(&cnbapi.Release{TagName: "v2.0.0-nightly.20261214", TagCommitish: testMainSHA, Prerelease: true}),
 		nil,
 	}
 	// 稳定通道：排除预发布与草稿，v1.0.0 不高于当前版本 → 无候选。
-	if got := cnbReleaseCandidates(rels, "v1.0.0", false); len(got) != 0 {
+	if got := filterSourceReleases(rels, "v1.0.0", false); len(got) != 0 {
 		t.Fatalf("stable candidates = %+v, want none", got)
 	}
 	// 预发布通道：按 semver 从高到低排序（rc.2 > rc.1 > nightly）。
-	got := cnbReleaseCandidates(rels, "v1.0.0", true)
+	got := filterSourceReleases(rels, "v1.0.0", true)
 	want := []string{"v2.0.0-rc.2", "v2.0.0-rc.1", "v2.0.0-nightly.20261214"}
 	if len(got) != len(want) {
 		t.Fatalf("prerelease candidates = %+v, want %v", got, want)
 	}
 	for i, tag := range want {
-		if got[i].TagName != tag {
-			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].TagName, tag)
+		if got[i].tag != tag {
+			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].tag, tag)
 		}
 	}
 	// 草稿不参与候选。
-	rels = append(rels, &cnbapi.Release{TagName: "v3.0.0", TagCommitish: testMainSHA, Draft: true})
-	got = cnbReleaseCandidates(rels, "v1.0.0", true)
-	if len(got) == 0 || got[0].TagName != "v2.0.0-rc.2" {
+	rels = append(rels, convertCNBRelease(&cnbapi.Release{TagName: "v3.0.0", TagCommitish: testMainSHA, Draft: true}))
+	got = filterSourceReleases(rels, "v1.0.0", true)
+	if len(got) == 0 || got[0].tag != "v2.0.0-rc.2" {
 		t.Fatalf("draft leaked: %+v", got)
 	}
 	for _, rel := range got {
-		if rel.TagName == "v3.0.0" {
+		if rel.tag == "v3.0.0" {
 			t.Fatalf("draft leaked: %+v", rel)
 		}
 	}
@@ -487,22 +489,23 @@ func TestMirrorProviderSkipsCompareForNonNewerReleases(t *testing.T) {
 				case strings.HasSuffix(req.URL.Path, "/repository/compare"):
 					t.Fatalf("non-newer release must not trigger compare: %s", req.URL)
 				case strings.HasSuffix(req.URL.Path, "/releases"):
-					if source == sourceCNB {
+					switch source {
+					case sourceCNB:
 						body = `[
 							{"tag_name":"v1.0.0","tag_commitish":"` + testMainSHA + `","published_at":"2026-11-01T10:00:00Z"},
 							{"tag_name":"v0.9.0","tag_commitish":"` + testDevSHA + `","published_at":"2026-10-01T10:00:00Z"}
 						]`
-					} else if source == sourceGitLab {
+					case sourceGitLab:
 						body = `[
 							{"tag_name":"v1.0.0","released_at":"2026-11-01T10:00:00Z"},
 							{"tag_name":"v0.9.0","released_at":"2026-10-01T10:00:00Z"}
 						]`
-					} else if source == sourceGitee {
+					case sourceGitee:
 						body = `[
 							{"id":1,"tag_name":"v1.0.0","created_at":"2026-11-01T10:00:00Z"},
 							{"id":2,"tag_name":"v0.9.0","created_at":"2026-10-01T10:00:00Z"}
 						]`
-					} else {
+					default:
 						body = `[
 							{"tag_name":"v1.0.0","target_commitish":"` + testMainSHA + `"},
 							{"tag_name":"v0.9.0","target_commitish":"` + testDevSHA + `"}
@@ -534,26 +537,27 @@ func TestMirrorProviderSkipsCompareForNonNewerReleases(t *testing.T) {
 }
 
 func TestGitLabReleaseCandidates(t *testing.T) {
-	rels := []*gitlab.Release{
-		{TagName: "v1.0.0"},
-		{TagName: "v2.0.0-rc.1"},
-		{TagName: "v2.0.0-rc.2"},
-		{TagName: "v2.0.0", UpcomingRelease: true},
-		{TagName: "v2.0.0-nightly.20261214"},
-		{TagName: "not-semver"},
+	src := &gitlabSource{m: &mirrorProvider{}}
+	rels := []*sourceRelease{
+		src.convert(&gitlab.Release{TagName: "v1.0.0"}),
+		src.convert(&gitlab.Release{TagName: "v2.0.0-rc.1"}),
+		src.convert(&gitlab.Release{TagName: "v2.0.0-rc.2"}),
+		src.convert(&gitlab.Release{TagName: "v2.0.0", UpcomingRelease: true}),
+		src.convert(&gitlab.Release{TagName: "v2.0.0-nightly.20261214"}),
+		src.convert(&gitlab.Release{TagName: "not-semver"}),
 		nil,
 	}
-	if got := gitlabReleaseCandidates(rels, "v1.0.0", false); len(got) != 0 {
+	if got := filterSourceReleases(rels, "v1.0.0", false); len(got) != 0 {
 		t.Fatalf("stable candidates = %+v, want none", got)
 	}
-	got := gitlabReleaseCandidates(rels, "v1.0.0", true)
+	got := filterSourceReleases(rels, "v1.0.0", true)
 	want := []string{"v2.0.0-rc.2", "v2.0.0-rc.1", "v2.0.0-nightly.20261214"}
 	if len(got) != len(want) {
 		t.Fatalf("prerelease candidates = %+v, want %v", got, want)
 	}
 	for i, tag := range want {
-		if got[i].TagName != tag {
-			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].TagName, tag)
+		if got[i].tag != tag {
+			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].tag, tag)
 		}
 	}
 }
@@ -604,25 +608,26 @@ func TestMirrorProviderGitLabIgnoresOtherBranches(t *testing.T) {
 }
 
 func TestGiteeReleaseCandidates(t *testing.T) {
-	rels := []*giteemodels.Release{
-		{TagName: "v1.0.0"},
-		{TagName: "v2.0.0-rc.1"},
-		{TagName: "v2.0.0-rc.2", Prerelease: true},
-		{TagName: "v2.0.0-nightly.20261214"},
-		{TagName: "not-semver"},
+	src := &giteeSource{m: &mirrorProvider{}}
+	rels := []*sourceRelease{
+		src.convert(&giteemodels.Release{TagName: "v1.0.0"}),
+		src.convert(&giteemodels.Release{TagName: "v2.0.0-rc.1"}),
+		src.convert(&giteemodels.Release{TagName: "v2.0.0-rc.2", Prerelease: true}),
+		src.convert(&giteemodels.Release{TagName: "v2.0.0-nightly.20261214"}),
+		src.convert(&giteemodels.Release{TagName: "not-semver"}),
 		nil,
 	}
-	if got := giteeReleaseCandidates(rels, "v1.0.0", false); len(got) != 0 {
+	if got := filterSourceReleases(rels, "v1.0.0", false); len(got) != 0 {
 		t.Fatalf("stable candidates = %+v, want none", got)
 	}
-	got := giteeReleaseCandidates(rels, "v1.0.0", true)
+	got := filterSourceReleases(rels, "v1.0.0", true)
 	want := []string{"v2.0.0-rc.2", "v2.0.0-rc.1", "v2.0.0-nightly.20261214"}
 	if len(got) != len(want) {
 		t.Fatalf("prerelease candidates = %+v, want %v", got, want)
 	}
 	for i, tag := range want {
-		if got[i].TagName != tag {
-			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].TagName, tag)
+		if got[i].tag != tag {
+			t.Fatalf("candidate[%d] = %s, want %s", i, got[i].tag, tag)
 		}
 	}
 }

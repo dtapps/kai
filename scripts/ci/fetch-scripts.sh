@@ -145,11 +145,14 @@ scripts/ci/generate-git-commit.sh
 EOF
 }
 
-# 通用 skill 版本号同步脚本：源路径与落盘路径一致，放在 scripts/ci/ 下
+# 通用 skill 脚本：源路径与落盘路径一致，放在 scripts/ci/ 下
 group_skill() {
   cat <<'EOF'
 scripts/ci/sync-skill-version.sh
 scripts/ci/changed-skills.sh
+scripts/ci/publish-skillhub.sh
+scripts/ci/publish-clawhub.sh
+scripts/ci/publish-secure-skills.sh
 EOF
 }
 

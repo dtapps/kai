@@ -208,6 +208,12 @@ jobs:
           cache: false
           # cache: true
 
+      # 安装 wails3 CLI + wails3-wake-cli，并导出 WAILS_EXP_USE_WAKE=1；Go 由上面的 setup-go 提供。
+      - name: 安装 Wails3
+        uses: dtapps/ci-templates/actions/wails3@v1.4.0
+        with:
+          wake: 'true'
+
       - name: 安装 pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -224,14 +230,6 @@ jobs:
           # pnpm store 已由下方手动 actions/cache 缓存，这里再开启（且无 restore-keys）会重复占缓存空间。
           # cache: pnpm
           # cache-dependency-path: frontend/pnpm-lock.yaml
-
-      # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
-      - name: 安装 Wails3
-        uses: dtapps/golang@main
-        with:
-          framework: wails3
-          setup-only: true
-          cache: true
 
       # Windows 打包用的 makensis。
       - name: 安装 NSIS
@@ -433,12 +431,14 @@ jobs:
       # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览构建计划。
       # 二者都不改文件，失败即阻断，避免把错误配置带进打包。
       - name: 校验 wails 配置
+        shell: bash
         env:
           WAILS_EXP_USE_WAKE: '1'
           WAILS_PUREGO: '1'
         run: make wake-check
 
       - name: 预览构建计划
+        shell: bash
         env:
           WAILS_EXP_USE_WAKE: '1'
           WAILS_PUREGO: '1'

@@ -336,7 +336,7 @@ format-shell: ## 格式化 Shell 脚本
 	@bash scripts/format.sh shell
 
 .PHONY: format
-format: fetch-scripts format-node format-go format-swift format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell ## 格式化/修复项目
+format: format-node format-go format-swift format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell ## 格式化/修复项目
 
 #####################
 ## 检查 / 测试 相关

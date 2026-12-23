@@ -179,12 +179,10 @@ jobs:
             goarch: arm64
 
     runs-on: ${{ matrix.os }}
-
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Makefile 的 WAKE_PROFILE：只构建本 job 对应的目标
       WAKE_PROFILE: ${{ matrix.profile }}
-
     steps:
       # 检出代码（必须在版本号生成之前）
       - name: 检出代码
@@ -194,7 +192,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.8
+        uses: dtapps/ci-templates@v1.4.3
         with:
           with: wails3
 
@@ -202,56 +200,49 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
-          # 自带缓存与下方手动 actions/cache 的 Go module / Go build 缓存完全重复（缓存模块缓存+编译缓存），
-          # 且只认精确 key、无 restore-keys，依赖变更后冷启动；统一由手动缓存管理（与容器 job 一致）。
-          # 注意 setup-go 的 cache 默认即为 true，必须显式 false 才能关闭。
           cache: false
-          # cache: true
+
+      # 安装 wails3 CLI + wails3-wake-cli，并导出 WAILS_EXP_USE_WAKE=1；Go 由上面的 setup-go 提供。
+      - name: 安装 Wails3
+        uses: dtapps/ci-templates/actions/wails3@v1.4.3
+        with:
+          # renovate: datasource=github-tags depName=wails3 packageName=wailsapp/wails versioning=semver
+          version: 'v3.2.0'
+          wake: 'true'
 
       - name: 安装 pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: latest
-          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启会重复占双份缓存空间。
-          # cache: true
-          # cache_dependency_path: frontend/pnpm-lock.yaml
+          package_json_file: frontend/package.json
 
       - name: 安装 Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 'lts/*' # 最新 LTS 版本
-          # node-version: 'latest'  # 最新 Current 版本
-          # pnpm store 已由下方手动 actions/cache 缓存，这里再开启（且无 restore-keys）会重复占缓存空间。
-          # cache: pnpm
-          # cache-dependency-path: frontend/pnpm-lock.yaml
-
-      # 安装 wails3 CLI + wails3-wake-cli：action 不装 Go（只检查），Go 由上面的 setup-go 提供。
-      - name: 安装 Wails3
-        uses: dtapps/golang@main
-        with:
-          framework: wails3
-          setup-only: true
-          cache: true
+          node-version-file: frontend/package.json
 
       # Windows 打包用的 makensis。
       - name: 安装 NSIS
         if: runner.os == 'Windows'
         uses: nsis-dev/setup-nsis@v1.2.1
+        with:
+          # renovate: datasource=custom.nsis depName=nsis versioning=semver
+          version: '3.13'
 
       - name: 安装 go-task
         uses: go-task/setup-task@v2.2.0
         with:
-          version: 3.x
+          # renovate: datasource=github-releases depName=task packageName=go-task/task versioning=semver
+          version: '3.55.0'
 
       - name: 安装 GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
+          version: 'v2.20.7'
           install-only: true
-          version: latest
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.3.8
+        uses: dtapps/ci-templates/actions/cache@v1.4.3
 
       # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
       # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
@@ -381,13 +372,13 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.8
+        uses: dtapps/ci-templates@v1.4.3
         with:
           with: wails3
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.3.8
+        uses: dtapps/ci-templates/actions/cache@v1.4.3
 
       # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
       # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
@@ -433,12 +424,14 @@ jobs:
       # 打包前只读预检：config check 校验 wails.yaml 配置，--plan 预览构建计划。
       # 二者都不改文件，失败即阻断，避免把错误配置带进打包。
       - name: 校验 wails 配置
+        shell: bash
         env:
           WAILS_EXP_USE_WAKE: '1'
           WAILS_PUREGO: '1'
         run: make wake-check
 
       - name: 预览构建计划
+        shell: bash
         env:
           WAILS_EXP_USE_WAKE: '1'
           WAILS_PUREGO: '1'
@@ -542,7 +535,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.8
+        uses: dtapps/ci-templates@v1.4.3
         with:
           with: wails3
 

@@ -356,14 +356,26 @@ GO_CHECK_SCAN = . ./internal/...
 
 # Lint 扫描的目标平台，默认当前平台；CI 通过 LINT_PLATFORMS=... 覆盖为全平台
 LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
+# 逗号分隔 -> 空格分隔，由 make 展开后用 shell 默认 IFS 按词展开
+comma := ,
+LINT_PLATFORMS_SP = $(subst $(comma), ,$(LINT_PLATFORMS))
 
-# 解析可用的 go tool <工具> 二进制到 shell 变量 BIN（用法：$(call CHECK_GO_TOOL,golangci-lint)）：
-# 工具不可用，或构建它的 Go 版本低于 go.mod 要求 / 当前 Go 工具链时，BIN 置空并提示跳过。
+# 判断 <工具> 是否可执行并把二进制路径写入 shell 变量 BIN（用法：$(call CHECK_GO_TOOL,golangci-lint)）：
+# 优先 go tool <工具>，不可用则回退到 PATH 中的 <工具>；都不可用时 BIN 置空并提示跳过。
 define CHECK_GO_TOOL
 BIN=$$(go tool -n $(1) 2>/dev/null); \
 if [ -z "$$BIN" ]; then \
-	echo "  -> go tool $(1) 不可用，跳过"; \
-else \
+	BIN=$$(command -v $(1) 2>/dev/null); \
+fi; \
+if [ -z "$$BIN" ]; then \
+	echo "  -> $(1) 不可用，跳过"; \
+fi
+endef
+
+# 校验 $$BIN 指向二进制的 Go 构建版本（用法：$(call CHECK_GO_TOOL_VERSION,golangci-lint)）：
+# 低于 go.mod 要求 / 当前 Go 工具链时 BIN 置空并提示跳过；BIN 为空时不做处理。
+define CHECK_GO_TOOL_VERSION
+if [ -n "$$BIN" ]; then \
 	REQ=$$(awk '$$1=="go"{print $$2; exit}' go.mod); \
 	GO_VER=$$(go version | awk '{print $$3}' | sed 's/^go//'); \
 	BIN_GO=$$(go version "$$BIN" 2>/dev/null | awk '{print $$2}' | sed 's/^go//'); \
@@ -376,19 +388,32 @@ fi
 endef
 
 # -printf=false 关闭 printf 分析，避免 i18n.T() 作日志 format 时触发错误
-.PHONY: check-go-vet
-check-go-vet: ## 运行 Go 静态检查
-	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
+# .PHONY: check-go-vet
+# check-go-vet: ## 运行 Go 静态检查
+# 	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
+# 	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
 
+.PHONY: check-go-build
+check-go-build: ## 运行 Go 构建检查（按 LINT_PLATFORMS 跨平台编译，不保留产物）
+	@echo "[Check] -> 运行 Go 构建检查 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
+	@out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
+	for os_arch in $(LINT_PLATFORMS_SP); do \
+		os=$${os_arch%%/*}; \
+		arch=$${os_arch#*/}; \
+		echo "  -> $$os 平台 ($$arch)"; \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$out/" $(GO_CHECK_SCAN) || exit 1; \
+	done
+
+# 已移除 check-go-vet：go vet 由 golangci-lint 的 govet 覆盖，
+# 因此 .golangci.yml 的 linters.enable 必须保留 govet。
 .PHONY: check-go-lint
 check-go-lint: ## 运行 Go lint 扫描
 	@echo "[Check] -> 运行 Go lint 扫描 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,golangci-lint); \
+	@$(call CHECK_GO_TOOL,golangci-lint); $(call CHECK_GO_TOOL_VERSION,golangci-lint); \
 	if [ -z "$$BIN" ]; then exit 0; fi; \
-	for os_arch in $(LINT_PLATFORMS); do \
-		os=$$(echo $$os_arch | cut -d'/' -f1); \
-		arch=$$(echo $$os_arch | cut -d'/' -f2); \
+	for os_arch in $(LINT_PLATFORMS_SP); do \
+		os=$${os_arch%%/*}; \
+		arch=$${os_arch#*/}; \
 		echo "  -> $$os 平台 ($$arch)"; \
 		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" fmt; \
 		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" run --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN); \
@@ -397,7 +422,7 @@ check-go-lint: ## 运行 Go lint 扫描
 .PHONY: check-go-fix
 check-go-fix: ## 运行 Go fix 问题
 	@echo "[Check] -> 运行 Go fix 问题 (Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,golangci-lint); \
+	@$(call CHECK_GO_TOOL,golangci-lint); $(call CHECK_GO_TOOL_VERSION,golangci-lint); \
 	if [ -z "$$BIN" ]; then exit 0; fi; \
 	$(LINT_ENV) "$$BIN" run --fix --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN)
 
@@ -409,12 +434,12 @@ check-go-test: ## 运行 Go 单元测试
 .PHONY: check-go-vuln
 check-go-vuln: ## 运行 Go 依赖漏洞检查
 	@echo "[Check] -> 运行 Go 依赖漏洞检查 (Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,govulncheck); \
+	@$(call CHECK_GO_TOOL,govulncheck); $(call CHECK_GO_TOOL_VERSION,govulncheck); \
 	if [ -z "$$BIN" ]; then exit 0; fi; \
 	$(LINT_ENV) "$$BIN" -tags=$(LINT_TAGS) -scan=package -show verbose $(GO_CHECK_SCAN)
 
 .PHONY: check-go
-check-go: check-go-vet check-go-lint check-go-fix check-go-test check-go-vuln ## 检查后端项目
+check-go: check-go-build check-go-lint check-go-fix check-go-test check-go-vuln ## 检查后端项目
 
 # 「过时依赖」是否严格把关：
 #   1 = 严格（本地默认）：pnpm outdated 发现过时依赖就让 make 失败

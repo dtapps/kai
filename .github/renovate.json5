@@ -1,5 +1,5 @@
 {
-  // 模板：Renovate 配置规范（renovate-config-spec）1.2.10
+  // 模板：Renovate 配置规范（renovate-config-spec）1.4.2
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // 定位：由 Mend 官方托管的 Renovate App（Community Cloud 免费版）运行，仓库内无 renovate workflow。
   //       与 Dependabot 同时生效，自动创建依赖更新 PR；徽章由 App 默认开启，无需额外 extend。
@@ -30,22 +30,27 @@
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
-  // 明文只在 developer.mend.io 的 Credentials 维护，仓库配置里只放引用（需先配好 CNB_DOCKER_TOKEN）。
-  hostRules: [
+  enabledManagers: ["gomod", "npm", "github-actions", "custom.regex"],
+  customManagers: [
     {
-      matchHost: "docker.cnb.build",
-      hostType: "docker",
-      username: "cnb",
-      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
-    },
-    {
-      matchHost: "docker.cnb.cool",
-      hostType: "docker",
-      username: "cnb",
-      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
+      matchStrings: [
+        // RE2 不支持前后断言；^ / $ 只匹配整个文件首尾，不要用行首锚点
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?",
+      ],
     },
   ],
-  enabledManagers: ["gomod", "npm", "github-actions"],
+  // NSIS 版本不在现成 datasource 里，取 SourceForge best_release.json 的 release.filename 解析版本号。
+  customDatasources: {
+    nsis: {
+      defaultRegistryUrlTemplate: "https://sourceforge.net/projects/nsis/best_release.json",
+      format: "json",
+      transformTemplates: [
+        "{\"releases\":[{\"version\": $split($split(release.filename, \"/\")[2], \"-\")[0]}]}",
+      ],
+    },
+  },
   // 依赖更新 PR 一律人工确认后合并（CI 配置与检查项见 docs/ci/README.md）。
   automerge: false,
   packageRules: [
@@ -125,6 +130,25 @@
       matchManagers: ["github-actions"],
       matchUpdateTypes: ["minor", "patch", "digest"],
       groupName: "GitHub Actions（非 major）",
+    },
+    // ---------- 自定义 Action 工具版本（custom.regex） ----------
+    // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（sqlc / go-task）。
+    {
+      matchManagers: ["custom.regex"],
+      addLabels: ["github-actions"],
+      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "自定义 Action 工具版本（非 major）",
+    },
+    // wailsapp/wails 同一仓库混放 v2 / v3 tag，按 depName 别名限定主版本，避免串版。
+    {
+      matchManagers: ["custom.regex"],
+      matchDepNames: ["wails3"],
+      allowedVersions: "^3.0.0",
     },
   ],
 }

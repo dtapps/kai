@@ -68,8 +68,10 @@ func resolveLocale(l string) Locale {
 		return EN_US
 	case ZH_CN:
 		return ZH_CN
-	default:
+	case "auto":
 		return systemLocale()
+	default:
+		return ZH_CN
 	}
 }
 

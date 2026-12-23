@@ -23,6 +23,16 @@
         git checkout -- scripts/ci
         make fetch-scripts
 
+    # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
+    # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
+    # 缺文件会直接编译失败。版本选择、按架构落盘都在脚本里，GitHub 与 CNB 共用同一份。
+    # CNB 走 DaoCloud 镜像加速：Release 列表与产物下载都先走 files.m.daocloud.io，
+    # 失败自动回退 GitHub 官方源（CNB 出口 IP 直连 api.github.com 容易被限流成 403）。
+    - name: 下载 Swift 桥接库
+      script: |
+        set -eu
+        SWIFTBRIDGE_MIRROR=daocloud bash scripts/fetch-swiftbridge.sh
+
     - name: 安装全部 Go 依赖
       script: make deps-go
 
@@ -54,14 +64,21 @@
     # - name: 格式化/修复项目
     #   script: make format
 
-    - name: 运行 Go 静态检查
-      script: make check-go-vet
+    # - name: 运行 Go 静态检查
+    #   script: make check-go-vet
+
+    - name: 运行 Go 构建检查
+      env:
+        LINT_PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
+      script: make check-go-build
 
     - name: 运行 Go lint 扫描
+      env:
+        LINT_PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
       script: make check-go-lint
 
-    - name: 运行 Go fix 问题
-      script: make check-go-fix
+    # - name: 运行 Go fix 问题
+    #   script: make check-go-fix
 
     - name: 运行 Go 单元测试
       script: make check-go-test

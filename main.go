@@ -495,10 +495,10 @@ func main() {
 	app.Event.On(kevents.EventLocaleChanged, func(e *application.CustomEvent) {
 		if e != nil && e.Data != nil {
 			if p, ok := e.Data.(kevents.LocaleChangedPayload); ok {
-				if p.Mode != "" {
-					i18n.SetLocale(p.Mode)
-				} else if p.Language != "" {
+				if p.Language != "" {
 					i18n.SetLocale(p.Language)
+				} else if p.Mode != "" {
+					i18n.SetLocale(p.Mode)
 				}
 				// 同步当前界面语言给 Swift 桥接层，使 kai-bridge.log 调试日志跟随切换。
 				engine.SetBridgeLocale(i18n.GetLocale())
@@ -605,9 +605,9 @@ func main() {
 	// 再通过统一的 EventThemeChanged 转发出去（webview 内 matchMedia 在 macOS 不可靠）。
 	// payload 同时带用户配置模式 mode 与系统真实外观 theme，前端一个事件即可处理 auto 跟随。
 	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(event *application.ApplicationEvent) {
-		if configSvc.Theme() == string(model.ThemeAuto) {
-			tray.SetIcon(selectTrayIcon(app))
-		}
+		// if configSvc.Theme() == string(model.ThemeAuto) {
+		// 	tray.SetIcon(trayIcon)
+		// }
 		sysTheme := model.ThemeLight
 		if systemIsDark(app) {
 			sysTheme = model.ThemeDark
@@ -675,16 +675,13 @@ func showScreenshotWindow() {
 
 func registerTray(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
 	tray = app.SystemTray.New()
-	tray.SetIcon(selectTrayIcon(app))
+	// 设置图标
+	tray.SetIcon(trayIcon)
+	// 设置标签（macOS 显示在菜单栏，Windows 作为 tooltip）
+	tray.SetLabel(buildinfo.AppName)
 	// 不要用 AttachWindow：macOS 上点击托盘激活 app 时会连带恢复(settings)等所有窗口。
 	// 改为手动 toggle 主窗口，避免一次性打开全部窗口。
-	tray.OnClick(func() {
-		if settingsWindow.IsVisible() {
-			settingsWindow.Hide()
-		} else {
-			service.ShowSettingsWindow(app)
-		}
-	})
+	tray.AttachWindow(settingsWindow)
 	buildTrayMenu(app, hm, configSvc, ss)
 }
 
@@ -839,7 +836,7 @@ func buildAppMenu(app *application.App, hm *hotkey.Manager, configSvc *service.C
 // rebuildTrayMenu 语言/快捷键启用状态/更新状态变更时重建托盘菜单（动态显示菜单项），
 // 启动完成后再一并重建应用菜单，保证两处展示一致。
 func rebuildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *service.ConfigWrapper, ss *settings.Service) {
-	if tray == nil || translateWindow == nil || settingsWindow == nil {
+	if tray == nil {
 		return
 	}
 	buildTrayMenu(app, hm, configSvc, ss)
@@ -851,13 +848,13 @@ func rebuildTrayMenu(app *application.App, hm *hotkey.Manager, configSvc *servic
 // selectTrayIcon 根据系统暗色状态选择托盘图标。使用 Wails3 Environment API
 // 探测当前外观，跨平台可靠。预留暗色图标分支：补 build/darwin/trayicon_dark.png
 // 并在下方 embed 后即可自动跟随系统暗色。
-func selectTrayIcon(app *application.App) []byte {
-	// 预留暗色图标分支：补 build/darwin/trayicon_dark.png 并在上方 embed 后即可跟随系统暗色。
-	// if app != nil && app.Env.IsDarkMode() && len(trayIconDark) > 0 {
-	// 	return trayIconDark
-	// }
-	return trayIcon
-}
+// func selectTrayIcon(app *application.App) []byte {
+// 	// 预留暗色图标分支：补 build/darwin/trayicon_dark.png 并在上方 embed 后即可跟随系统暗色。
+// 	// if app != nil && app.Env.IsDarkMode() && len(trayIconDark) > 0 {
+// 	// 	return trayIconDark
+// 	// }
+// 	return trayIcon
+// }
 
 // initLogging 将 slog 默认 logger 输出到 dataDir/logs/kai.log（按天滚动），
 // 同时多路写 stderr 方便开发期终端查看。日志等级完全由 settings.json 的 log.level 控制

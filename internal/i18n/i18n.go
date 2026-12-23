@@ -59,11 +59,17 @@ func localizer() *i18n.Localizer {
 func SetLocale(l string) {
 	mu.Lock()
 	defer mu.Unlock()
+	locale = resolveLocale(l)
+}
+
+func resolveLocale(l string) Locale {
 	switch Locale(l) {
 	case EN_US:
-		locale = EN_US
+		return EN_US
+	case ZH_CN:
+		return ZH_CN
 	default:
-		locale = ZH_CN
+		return systemLocale()
 	}
 }
 
@@ -117,10 +123,7 @@ func T(key string, templateData ...any) string {
 func TWithLocale(loc string, key string, templateData ...any) string {
 	mu.Lock()
 	saved := locale
-	locale = Locale(loc)
-	if locale != EN_US {
-		locale = ZH_CN
-	}
+	locale = resolveLocale(loc)
 	mu.Unlock()
 
 	result := T(key, templateData...)
@@ -134,10 +137,7 @@ func TWithLocale(loc string, key string, templateData ...any) string {
 
 // ResolveLocale 将前端语言环境转换为后端语言环境
 func ResolveLocale(loc string) string {
-	if loc == string(EN_US) {
-		return string(EN_US)
-	}
-	return string(ZH_CN)
+	return string(resolveLocale(loc))
 }
 
 // SupportedLocales 返回所有支持的语言环境代码

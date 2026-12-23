@@ -203,7 +203,7 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 		if langChanged {
 			w.app.Event.Emit(events.EventLocaleChanged, events.LocaleChangedPayload{
 				Mode:     cur.Language,
-				Language: cur.Language,
+				Language: i18n.ResolveLocale(cur.Language),
 			})
 		}
 		if themeChanged {

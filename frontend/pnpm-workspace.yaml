@@ -1,5 +1,13 @@
+# 供应链安全：只允许安装发布满 N 分钟的版本，挡住刚发布即被投毒的包。
+# 单位分钟，0 表示不设门槛。
+minimumReleaseAge: 1440
+
+# 允许执行安装期脚本（postinstall/preinstall）的依赖。
+# pnpm 10+ 默认禁止依赖跑脚本，esbuild 需要下载平台二进制，故放行。
 allowBuilds:
   esbuild: true
+
+# 同上，白名单模式：只有列表内的包允许跑安装脚本，其余一律禁止。
+# 与 allowBuilds 功能重叠，保留其一即可。
 onlyBuiltDependencies:
   - esbuild
-

@@ -118,7 +118,7 @@ jobs:
         uses: sqlc-dev/setup-sqlc@v5
         with:
           # renovate: datasource=github-releases depName=sqlc packageName=sqlc-dev/sqlc versioning=semver
-          sqlc-version: '1.31.1'
+          sqlc-version: '1.32.0'
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖

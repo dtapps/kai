@@ -192,7 +192,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.4.3
+        uses: dtapps/ci-templates@v1.4.6
         with:
           with: wails3
 
@@ -204,7 +204,7 @@ jobs:
 
       # 安装 wails3 CLI + wails3-wake-cli，并导出 WAILS_EXP_USE_WAKE=1；Go 由上面的 setup-go 提供。
       - name: 安装 Wails3
-        uses: dtapps/ci-templates/actions/wails3@v1.4.3
+        uses: dtapps/ci-templates/actions/wails3@v1.4.6
         with:
           # renovate: datasource=github-tags depName=wails3 packageName=wailsapp/wails versioning=semver
           version: 'v3.2.0'
@@ -242,7 +242,7 @@ jobs:
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.4.3
+        uses: dtapps/ci-templates/actions/cache@v1.4.6
 
       # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
       # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
@@ -372,13 +372,13 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.4.3
+        uses: dtapps/ci-templates@v1.4.6
         with:
           with: wails3
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.4.3
+        uses: dtapps/ci-templates/actions/cache@v1.4.6
 
       # Wake 打包前先拉最新的 swiftbridge 桥接库：go:embed 在编译期读取
       # pkg/swiftbridge/libkai_bridge_<goarch>.dylib（见 embed_arm64.go / embed_amd64.go），
@@ -535,7 +535,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.4.3
+        uses: dtapps/ci-templates@v1.4.6
         with:
           with: wails3
 

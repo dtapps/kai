@@ -21,7 +21,7 @@ require (
 	github.com/posthog/posthog-go/v2 v2.24.0
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261216
-	gitlab.com/gitlab-org/api/client-go/v3 v3.71.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.72.0
 	go.dtapp.net/library/contrib/http_log v1.0.13
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0

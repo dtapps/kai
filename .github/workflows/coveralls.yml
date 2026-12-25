@@ -53,7 +53,7 @@ jobs:
     steps:
       - name: 检查 CI 去重
         id: dedup
-        uses: dtapps/ci-dedup-action@v1.0.2
+        uses: dtapps/ci-dedup-action@v1.0.3
         with:
           workflow_file: coveralls.yml
           job_name: coverage

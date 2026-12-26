@@ -1,8 +1,8 @@
 include:
-  - .cnb/workflows/pull-coverage.yml
-  - .cnb/workflows/push-coverage.yml
-  - .cnb/workflows/push.yml
   - .cnb/workflows/release.yml
+  - https://cnb.cool/dtapp/ci-templates/-/blob/main/.cnb/workflows/push-check-linux-all-single-wails3.yml
+  - https://cnb.cool/dtapp/ci-templates/-/blob/main/.cnb/workflows/pull-coverage-wails3.yml
+  - https://cnb.cool/dtapp/ci-templates/-/blob/main/.cnb/workflows/push-coverage-wails3.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/announcement-cleanup.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/cnb-sechook.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/code-review.yml

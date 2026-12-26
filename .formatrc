@@ -19,6 +19,8 @@ YAML_TARGETS=(
   ".goreleaser-single.yaml"
   ".goreleaser.yaml"
   "frontend/pnpm-workspace.yaml"
+  "Taskfile.check.yml"
+  "Taskfile.yaml"
   "wails.yaml"
 )
 YAML_EXCLUDES=(

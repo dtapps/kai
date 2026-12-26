@@ -30,7 +30,8 @@ export default defineConfig({
     include: list(process.env.VITEST_TEST_INCLUDE, ['src/**/*.test.ts']),
     coverage: {
       provider: 'v8',
-      reporter: ['lcov', 'text'], // lcov 供 CNB 插件解析，text 供本地阅读
+      // lcov 供 CNB 插件解析，text 供本地阅读
+      reporter: ['lcov', 'text', 'json-summary', 'cobertura'],
       reportsDirectory: './coverage',
       include: list(process.env.VITEST_COVER_INCLUDE, ['src/**/*.ts', 'src/**/*.svelte']),
       exclude: list(process.env.VITEST_COVER_EXCLUDE, ['src/test/**', 'src/**/*.d.ts']),

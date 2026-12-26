@@ -17,9 +17,17 @@
 #   sh scripts/ci/fetch-scripts.sh --no-fallback      # 只用起点源，失败不换源
 #   sh scripts/ci/fetch-scripts.sh --with release     # 额外拉发布脚本（generate-*.sh）
 #   sh scripts/ci/fetch-scripts.sh --with skill       # 额外拉 skill 版本号同步脚本
+#   sh scripts/ci/fetch-scripts.sh --with virustotal  # 额外拉 VirusTotal 上传脚本
 #   sh scripts/ci/fetch-scripts.sh --with fpk         # 额外拉 fpk 打包脚本
 #   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本（scripts/goreleaser/package-*.go）
 #   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 goreleaser 打包脚本（fpk + wails3）
+#   sh scripts/ci/fetch-scripts.sh --with task           # 只拉根目录 Taskfile.yml（任务入口）
+#   sh scripts/ci/fetch-scripts.sh --with task.check     # 额外拉根目录 Taskfile.check.yml（通用检查模板）
+#   sh scripts/ci/fetch-scripts.sh --with task.check.go  # 额外拉根目录 Taskfile.check.yml（纯 Go 检查模板，三选一）
+#   sh scripts/ci/fetch-scripts.sh --with task.check.node # 额外拉根目录 Taskfile.check.yml（纯 Node 检查模板，三选一）
+#   sh scripts/ci/fetch-scripts.sh --with task.cover     # 额外拉根目录 Taskfile.cover.yml（测试覆盖率模板）
+#   sh scripts/ci/fetch-scripts.sh --with task.cover.go  # 额外拉根目录 Taskfile.cover.yml（纯 Go 覆盖率模板，三选一）
+#   sh scripts/ci/fetch-scripts.sh --with task.cover.node # 额外拉根目录 Taskfile.cover.yml（纯 Node 覆盖率模板，三选一）
 #   sh scripts/ci/fetch-scripts.sh --with release,fpk # 逗号分隔可组合，也可重复 --with
 #   sh scripts/ci/fetch-scripts.sh delete-release.sh  # 只处理指定脚本（可多个，也可写全路径）
 #
@@ -61,12 +69,21 @@
 # with 分组（基础清单始终下载，--with 只在其上追加）：
 #   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
 #   skill       额外下载 scripts/ci/sync-skill-version.sh（同步 skills/*/SKILL.md 的 version）
+#   virustotal  额外下载 scripts/ci/upload-virustotal.sh（按 Release 的 SHA256SUMS 提交 VirusTotal）
 #   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
 #   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/package-linux.go、package-darwin.go、
 #               package-windows.go → scripts/goreleaser/package-linux.go、package-darwin.go、package-windows.go
 #   goreleaser  等价于 fpk + wails3
-# 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
-#       只能从四个仓库源取；四个仓库源全不可达时该项会失败，基础清单不受影响。
+#   task        额外下载 taskfile/Taskfile.yml → Taskfile.yml（任务入口；task.* 分组会自动带上）
+#   task.check  额外下载 taskfile/Taskfile.check.yml → Taskfile.check.yml（Go + Node 检查模板）
+#   task.check.go 额外下载 taskfile/Taskfile.check.go.yml → Taskfile.check.yml（纯 Go 检查模板，与 task.check 三选一）
+#   task.check.node 额外下载 taskfile/Taskfile.check.node.yml → Taskfile.check.yml（纯 Node 检查模板，三选一）
+#   task.cover  额外下载 taskfile/Taskfile.cover.yml → Taskfile.cover.yml（Go + Node 覆盖率模板）
+#   task.cover.go 额外下载 taskfile/Taskfile.cover.go.yml → Taskfile.cover.yml（纯 Go 覆盖率模板，与 task.cover 三选一）
+#   task.cover.node 额外下载 taskfile/Taskfile.cover.node.yml → Taskfile.cover.yml（纯 Node 覆盖率模板，三选一）
+# 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/ 与 taskfile/，所以 with 里的
+#       fpk / wails3 / task / task.check* / task.cover* 只能从四个仓库源取；四个仓库源全不可达时
+#       该项会失败，基础清单不受影响。
 #
 # 环境变量：
 #   CI_TEMPLATES_SOURCE      cnb | github | gitee | gitlab | jsdelivr | unpkg | npm | npmmirror | tencent，等价于 --source
@@ -89,7 +106,7 @@
 #
 # 行为约定：
 #   - 默认落盘路径与模板仓库一致（清单里写 scripts/ci/x.sh 就落到 <repo>/scripts/ci/x.sh）；
-#     with 分组里的 skill 脚本源在 skills/ 下，用 <源路径>:<落盘路径> 显式指定落点；
+#     with 分组里的 skill 脚本源在 skills/ 下、Taskfile 源在 taskfile/ 下，用 <源路径>:<落盘路径> 显式指定落点；
 #   - 已存在的文件会先下载远端内容再比 sha256：一致就跳过，不一致就覆盖，本地不会残留旧版本；
 #   - 先下到临时文件，比对通过才 mv，下载失败绝不破坏本地已有文件；
 #   - .sh 必须以 #! 开头才落盘，避免把 404 页面 / 网关错误页当成脚本；
@@ -156,6 +173,13 @@ scripts/ci/publish-secure-skills.sh
 EOF
 }
 
+# VirusTotal 上传脚本：按 Release 的 SHA256SUMS 逐个查询/上传
+group_virustotal() {
+  cat <<'EOF'
+scripts/ci/upload-virustotal.sh
+EOF
+}
+
 # 打包类 skill 脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
 group_fpk() {
   cat <<'EOF'
@@ -172,7 +196,54 @@ skills/goreleaser-packaging-spec-wails3/scripts/package-windows.go:scripts/gorel
 EOF
 }
 
+# Taskfile 入口在模板仓库的 taskfile/ 下，业务仓库统一落到根目录：
+# 入口声明 dotenv 并 include 各任务模板，单独成组，避免每个模板分组重复拉同一份
+group_task() {
+  cat <<'EOF'
+taskfile/Taskfile.yml:Taskfile.yml
+EOF
+}
+
+# Taskfile 检查模板 → 根目录 Taskfile.check.yml（通用 / 纯 Go / 纯 Node 三选一，落盘名一致）
+group_task_check() {
+  cat <<'EOF'
+taskfile/Taskfile.check.yml:Taskfile.check.yml
+EOF
+}
+
+group_task_check_go() {
+  cat <<'EOF'
+taskfile/Taskfile.check.go.yml:Taskfile.check.yml
+EOF
+}
+
+group_task_check_node() {
+  cat <<'EOF'
+taskfile/Taskfile.check.node.yml:Taskfile.check.yml
+EOF
+}
+
+# Taskfile 测试覆盖率模板 → 根目录 Taskfile.cover.yml（通用 / 纯 Go / 纯 Node 三选一，落盘名一致），由入口 include 成 cover 前缀
+group_task_cover() {
+  cat <<'EOF'
+taskfile/Taskfile.cover.yml:Taskfile.cover.yml
+EOF
+}
+
+group_task_cover_go() {
+  cat <<'EOF'
+taskfile/Taskfile.cover.go.yml:Taskfile.cover.yml
+EOF
+}
+
+group_task_cover_node() {
+  cat <<'EOF'
+taskfile/Taskfile.cover.node.yml:Taskfile.cover.yml
+EOF
+}
+
 # 分组顺序固定，与 --with 的传入顺序无关，便于 --list 输出稳定
+# task 入口只在选中时出现一次：单独传 task 或任一 task.* 分组都会带上
 manifest() {
   manifest_base
   case " $WITH " in
@@ -182,10 +253,34 @@ manifest() {
     *' skill '*) group_skill ;;
   esac
   case " $WITH " in
+    *' virustotal '*) group_virustotal ;;
+  esac
+  case " $WITH " in
     *' fpk '*) group_fpk ;;
   esac
   case " $WITH " in
     *' wails3 '*) group_wails3 ;;
+  esac
+  case " $WITH " in
+    *' task '* | *' task.'*) group_task ;;
+  esac
+  case " $WITH " in
+    *' task.check '*) group_task_check ;;
+  esac
+  case " $WITH " in
+    *' task.check.go '*) group_task_check_go ;;
+  esac
+  case " $WITH " in
+    *' task.check.node '*) group_task_check_node ;;
+  esac
+  case " $WITH " in
+    *' task.cover '*) group_task_cover ;;
+  esac
+  case " $WITH " in
+    *' task.cover.go '*) group_task_cover_go ;;
+  esac
+  case " $WITH " in
+    *' task.cover.node '*) group_task_cover_node ;;
   esac
 }
 
@@ -224,13 +319,13 @@ append_with() {
           esac
         done
         ;;
-      release | skill | fpk | wails3)
+      release | skill | virustotal | fpk | wails3 | task | task.check | task.check.go | task.check.node | task.cover | task.cover.go | task.cover.node)
         case " $WITH " in
           *" $aw_item "*) ;;
           *) WITH="${WITH}${WITH:+ }$aw_item" ;;
         esac
         ;;
-      *) die "未知的 with 分组：${aw_item}（可用 release / skill / fpk / wails3 / goreleaser）" ;;
+      *) die "未知的 with 分组：${aw_item}（可用 release / skill / virustotal / fpk / wails3 / goreleaser / task / task.check / task.check.go / task.check.node / task.cover / task.cover.go / task.cover.node）" ;;
     esac
   done
 }
@@ -284,12 +379,12 @@ while [ $# -gt 0 ]; do
       ;;
     --with)
       [ "$#" -ge 2 ] && [ -n "$2" ] \
-        || die "--with 需要一个值：release / skill / fpk / wails3 / goreleaser"
+        || die "--with 需要一个值：release / skill / virustotal / fpk / wails3 / goreleaser / task / task.check / task.check.go / task.check.node / task.cover / task.cover.go / task.cover.node"
       append_with "$2"
       shift 2
       ;;
     --with=*)
-      [ -n "${1#--with=}" ] || die "--with 需要一个值：release / skill / fpk / wails3 / goreleaser"
+      [ -n "${1#--with=}" ] || die "--with 需要一个值：release / skill / virustotal / fpk / wails3 / goreleaser / task / task.check / task.check.go / task.check.node / task.cover / task.cover.go / task.cover.node"
       append_with "${1#--with=}"
       shift
       ;;

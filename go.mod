@@ -7,7 +7,7 @@ ignore ./frontend
 require (
 	cnb.cool/cnb/sdk/go-cnb v1.29.15
 	gitee.com/sdk/golang-sdk-v5 v0.0.0-20251207150835-3e2dd24e687e
-	github.com/aiwaki/makc v0.4.0
+	github.com/aiwaki/makc v0.9.0
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/ebitengine/purego v0.11.3
@@ -18,10 +18,10 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/openai/openai-go/v4 v4.15.0
-	github.com/posthog/posthog-go/v2 v2.24.0
+	github.com/posthog/posthog-go/v2 v2.25.0
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261216
-	gitlab.com/gitlab-org/api/client-go/v3 v3.71.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.80.0
 	go.dtapp.net/library/contrib/http_log v1.0.13
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0

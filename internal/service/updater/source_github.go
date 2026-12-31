@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"cnb.cool/dtapp/kai/internal/i18n"
-	githubsdk "github.com/google/go-github/v93/github"
+	githubsdk "github.com/google/go-github/v94/github"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
@@ -121,8 +121,13 @@ func (m *mirrorProvider) newGitHubClient() (*githubsdk.Client, error) {
 		base = "https://api.github.com"
 	}
 	opts := []githubsdk.ClientOptionsFunc{
-		githubsdk.WithHTTPClient(m.checkClient),
 		githubsdk.WithURLs(&base, nil),
+	}
+	if m.checkClient != nil {
+		opts = append(opts, githubsdk.WithTimeout(m.checkClient.Timeout))
+		if m.checkClient.Transport != nil {
+			opts = append(opts, githubsdk.WithTransport(m.checkClient.Transport))
+		}
 	}
 	if m.githubToken != "" {
 		opts = append(opts, githubsdk.WithAuthToken(m.githubToken))

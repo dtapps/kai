@@ -7,7 +7,7 @@ ignore ./frontend
 require (
 	cnb.cool/cnb/sdk/go-cnb v1.29.15
 	gitee.com/sdk/golang-sdk-v5 v0.0.0-20251207150835-3e2dd24e687e
-	github.com/aiwaki/makc v0.9.0
+	github.com/aiwaki/makc v1.0.0
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/ebitengine/purego v0.11.3

@@ -13,7 +13,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-ole/go-ole v1.3.0
-	github.com/go-vgo/robotgo v1.3.9
+	github.com/go-vgo/robotgo v1.3.10
 	github.com/google/go-github/v94 v94.0.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
@@ -21,7 +21,7 @@ require (
 	github.com/posthog/posthog-go/v2 v2.25.0
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v3 v3.2.0
-	gitlab.com/gitlab-org/api/client-go/v3 v3.80.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.81.1
 	go.dtapp.net/library/contrib/http_log v1.0.13
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
@@ -193,8 +193,8 @@ require (
 	github.com/hexops/gotextdiff v1.0.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/itchyny/go-yaml v0.0.0-20261030110000-18a91f8189a6 // indirect
-	github.com/itchyny/gojq v0.12.21 // indirect
+	github.com/itchyny/go-yaml v0.0.0-20261224000000-afe27545c775 // indirect
+	github.com/itchyny/gojq v0.12.22 // indirect
 	github.com/itchyny/timefmt-go v0.1.9 // indirect
 	github.com/jezek/xgb v1.3.1 // indirect
 	github.com/jezek/xgbutil v0.0.0-20260124183602-9fd151d6a51a // indirect
@@ -313,7 +313,7 @@ require (
 	github.com/vcaesar/gops v0.43.0 // indirect
 	github.com/vcaesar/imgo v0.44.0 // indirect
 	github.com/vcaesar/keycode v0.20.0 // indirect
-	github.com/vcaesar/screenshot v0.40.1 // indirect
+	github.com/vcaesar/screenshot v0.41.1 // indirect
 	github.com/vcaesar/tt v0.40.0 // indirect
 	github.com/wasilibs/go-sql-formatter/v15 v15.10.1 // indirect
 	github.com/xen0n/gosmopolitan v1.3.0 // indirect
